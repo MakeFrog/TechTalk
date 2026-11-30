@@ -1,12 +1,10 @@
-import 'package:youtube_player_iframe/youtube_player_iframe.dart';
-
 ///
 /// 기존 youtube_iframe 패키지에서 제공하는 [PlayerState]에서
 /// 몇가지 상태를 추가한 enum
 ///
 /// 레퍼런스 (https://developers.google.com/youtube/iframe_api_reference#Playback_status).
 ///
-enum YoutubePlaySate {
+enum YoutubePlayState {
   /// Denotes State when player is not loaded with video.
   unknown(-2),
 
@@ -34,17 +32,17 @@ enum YoutubePlaySate {
   /// 예외 경우
   unDefined(7);
 
-  /// Returns the [YoutubePlaySate] from the given code.
-  const YoutubePlaySate(this.code);
+  /// Returns the [YoutubePlayState] from the given code.
+  const YoutubePlayState(this.code);
 
   /// Code of the player state.
   final int code;
 
-  factory YoutubePlaySate.fromCode(int code) {
+  factory YoutubePlayState.fromCode(int code) {
     return values.firstWhere((e) => e.code == code,
-        orElse: () => YoutubePlaySate.unDefined);
+        orElse: () => YoutubePlayState.unDefined);
   }
 
   bool get isExceptionState =>
-      this == YoutubePlaySate.errorOccured || this == YoutubePlaySate.unDefined;
+      this == YoutubePlayState.errorOccured || this == YoutubePlayState.unDefined;
 }

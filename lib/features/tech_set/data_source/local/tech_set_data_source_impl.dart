@@ -13,7 +13,10 @@ final class TechSetLocalDataSourceImpl implements TechSetLocalDataSource {
 
   @override
   Future<List<JobGroupEntity>> getJobs() async {
-    return JobGroupTypes.values.map((e) => JobGroupEntity.fromEnum(e)).toList();
+    return JobGroupTypes.values
+        .where((job) => !job.isUndefined)
+        .map(JobGroupEntity.fromEnum)
+        .toList();
   }
 
   @override

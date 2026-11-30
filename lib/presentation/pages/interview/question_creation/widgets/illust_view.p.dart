@@ -7,6 +7,7 @@ class _IllustView extends ConsumerWidget
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return createdQnasAsync(ref).when(
+      skipLoadingOnRefresh: false,
       data: (_) {
         return HookBuilder(
           builder: (context) {
@@ -48,6 +49,11 @@ class _IllustView extends ConsumerWidget
                 e.toString(),
                 style: AppTextStyle.body2,
                 textAlign: TextAlign.center,
+              ),
+              const Gap(16),
+              FilledButton(
+                onPressed: () => retryQuestionCreation(ref),
+                child: Text(tr(LocaleKeys.home_error_retryButton)),
               ),
             ],
           ),

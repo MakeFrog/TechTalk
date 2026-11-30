@@ -3,11 +3,11 @@ allprojects {
         google()
         mavenCentral()
     }
-    /// TODO: remove. hotfix for flutter_inappwebview (using androidx.webkit:webkit:1.8.0)
-    /// webview_flutter_android: ^3.16.2 androidx.webkit:webkit ^1.9.0 remove SUPPRESS_ERROR_PAGE
+    /// webview_flutter_android 4.10.13 가 androidx.webkit:1.15.0 을 요구함.
+    /// 모든 subproject 에 동일 버전 강제.
     configurations.all {
         resolutionStrategy {
-            force 'androidx.webkit:webkit:1.8.0'
+            force 'androidx.webkit:webkit:1.15.0'
         }
     }
 }

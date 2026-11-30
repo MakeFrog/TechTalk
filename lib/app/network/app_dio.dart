@@ -34,4 +34,4 @@ class _AppDio with DioMixin implements Dio {
 }
 
 final String _baseUrl =
-    'https://${Flavor.env.firebaseId}-default-rtdb.asia-southeast1.firebasedatabase.app';
+    'https://${Flavor.env.firebaseOption.projectId}-default-rtdb.asia-southeast1.firebasedatabase.app';

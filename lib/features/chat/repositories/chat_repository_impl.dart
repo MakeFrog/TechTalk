@@ -56,10 +56,13 @@ final class ChatRepositoryImpl implements ChatRepository {
           roomModel.id,
         );
 
+        // Room creation writes the initial messages after the room document.
+        if (messageResponse == null) return;
+
         rooms.add(
           ChatRoomEntity.fromModel(roomModel).copyWith(
-            lastChatMessage: messageResponse?.message,
-            lastChatDate: messageResponse?.timestamp,
+            lastChatMessage: messageResponse.message,
+            lastChatDate: messageResponse.timestamp,
           ),
         );
       });

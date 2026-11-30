@@ -67,10 +67,15 @@ mixin class QuestionCreationEvent {
 
     final createdQnas = await ref
         .read(createdProficiencyQnasProvider(targetUseCaseParam).future);
-    (ref.read(questionCreationRouteArgProvider).useCaseParam
-            as ProficiencyInterviewFlowParam)
-        .createdQnasCompleter
-        .complete(createdQnas);
+    if (!targetUseCaseParam.createdQnasCompleter.isCompleted) {
+      targetUseCaseParam.createdQnasCompleter.complete(createdQnas);
+    }
+  }
+
+  void retryQuestionCreation(WidgetRef ref) {
+    final param = ref.read(questionCreationRouteArgProvider).useCaseParam
+        as ProficiencyInterviewFlowParam;
+    ref.invalidate(createdProficiencyQnasProvider(param));
   }
 
   ///
@@ -96,11 +101,8 @@ mixin class QuestionCreationEvent {
             ? tr(LocaleKeys.interview_questionCreation_event_startInterview)
             : tr(LocaleKeys.interview_questionCreation_event_continueInterview),
         onRightBtnClicked: () {
-          if (!isQuestionCreated &&
-              QuestionCreationState().hasQuestionCreated(ref)) {
-            ref.context.pop();
-          } else {
-            ref.context.pop();
+          ref.context.pop();
+          if (isQuestionCreated) {
             onStartInterViewBtnTapped(ref);
           }
         },

@@ -95,12 +95,7 @@ class CommonInterviewCard extends ConsumerWidget with HomeState, HomeEvent {
                 return Container(
                   padding: const EdgeInsets.only(top: 12, bottom: 0),
                   child: BounceTapper(
-                    onTap: () {
-                      routeToTopicSelectPage(
-                        context,
-                        type: InterviewType.commonPracticalTopic,
-                      );
-                    },
+                    onTap: () => onPracticalCardTapped(ref),
                     highlightBorderRadius: BorderRadius.circular(16),
                     child: Container(
                       padding: const EdgeInsets.only(

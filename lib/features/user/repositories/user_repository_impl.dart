@@ -54,11 +54,10 @@ final class UserRepositoryImpl implements UserRepository {
 
       skills.removeWhere((e) => e.id == SkillEntity.undefinedKey);
 
-      final List<JobGroupEntity> jobGroups = remoteRes.jobGroupIds != null
-          ? remoteRes.jobGroupIds!
-              .map(_techSetRepository.getJobGroupById)
-              .toList()
-          : [];
+      final jobGroups = (remoteRes.jobGroupIds ?? const <String>[])
+          .map(_techSetRepository.getJobGroupById)
+          .where((jobGroup) => !jobGroup.isUndefined)
+          .toList();
 
       final result = UserEntity.fromModel(
         remoteRes,

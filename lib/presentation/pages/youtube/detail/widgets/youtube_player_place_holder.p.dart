@@ -14,12 +14,21 @@ class _YoutubePlayerPlaceHolder extends ConsumerWidget
     if (AppVersion().isOnReview) {
       return const EmptyBox();
     }
+    final videoId = ref.read(youtubeDetailRouteArgProvider).contentId;
+    if (ref.watch(youtubePodPlayerProvider(videoId)).showEmbeddedPlayer) {
+      return const EmptyBox();
+    }
+
+    if (playerState(ref).isExceptionState) {
+      return _buildExceptionView(
+        context,
+        videoId,
+      );
+    }
 
     return IgnorePointer(
       child: Builder(builder: (context) {
-        if (playerState(ref).isExceptionState) {
-          return _buildExceptionView();
-        } else if (!hasYoutubePlayerCued(ref)) {
+        if (!hasYoutubePlayerCued(ref)) {
           /// 로딩 뷰
           return AspectRatio(
             aspectRatio: 9 / 16,
@@ -71,7 +80,7 @@ class _YoutubePlayerPlaceHolder extends ConsumerWidget
   /// 오류 및 여러 예외 경우가 발생했을 때
   /// 보여지는 뷰
   ///
-  Widget _buildExceptionView() {
+  Widget _buildExceptionView(BuildContext context, String videoId) {
     return Container(
       height: double.infinity,
       width: double.infinity,
@@ -87,16 +96,37 @@ class _YoutubePlayerPlaceHolder extends ConsumerWidget
             ),
             const Gap(6),
             Text(
-              '네트워크 상태가 좋지 않거나\n재생할 수 없는 영상입니다',
+              tr(LocaleKeys.youtube_loadErrorTitle),
               textAlign: TextAlign.center,
               style: AppTextStyle.body1.copyWith(
                 color: AppColor.of.gray4,
               ),
             ),
+            TextButton(
+              onPressed: () => _openOnYoutube(context, videoId),
+              style: TextButton.styleFrom(foregroundColor: Colors.white),
+              child: Text(tr(LocaleKeys.youtubeDetail_openOnYoutube)),
+            ),
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _openOnYoutube(BuildContext context, String videoId) async {
+    final uri = Uri.https('www.youtube.com', '/watch', {'v': videoId});
+    try {
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+        return;
+      }
+    } on PlatformException catch (error) {
+      logger.e(error);
+    }
+    if (context.mounted) {
+      SnackBarService.showSnackBar(
+        tr(LocaleKeys.undefined_errorOccurredPleaseTryAgain),
+      );
+    }
   }
 
   ///

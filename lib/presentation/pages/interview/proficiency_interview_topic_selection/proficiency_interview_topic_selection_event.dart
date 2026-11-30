@@ -23,11 +23,11 @@ mixin class ProficiencyInterviewTopicSelectionEvent {
       scrollableSheet: TechSetSelectionBottomSheet(techSets: prevTechSets),
     );
 
-    if (selectedTechSets == null || selectedTechSets.isEmpty) {
+    if (!ref.context.mounted || selectedTechSets == null) {
       return;
     }
 
-    ref.read(selectedTechSetsProvider.notifier).addList(selectedTechSets);
+    ref.read(selectedTechSetsProvider.notifier).replaceSelection(selectedTechSets);
   }
 
   ///

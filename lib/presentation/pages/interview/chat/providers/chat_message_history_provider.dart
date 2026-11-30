@@ -17,6 +17,7 @@ import 'package:techtalk/features/chat/repositories/enums/interview_level.enum.d
 import 'package:techtalk/features/chat/use_cases/set_ai_follow_up_question_use_case.dart';
 import 'package:techtalk/presentation/pages/interview/chat/providers/chat_qnas_provider.dart';
 import 'package:techtalk/presentation/pages/interview/chat/providers/is_follow_up_process_active_provider.dart';
+import 'package:techtalk/presentation/pages/interview/chat/providers/main_input_controller_provider.dart';
 import 'package:techtalk/presentation/pages/interview/chat/providers/selected_chat_room_provider.dart';
 import 'package:techtalk/presentation/providers/user/user_info_provider.dart';
 import 'package:uuid/uuid.dart';
@@ -33,6 +34,8 @@ part 'youtube_type_chat_message_history_internal_event.p.dart';
 
 @riverpod
 class ChatMessageHistory extends _$ChatMessageHistory {
+  Object? _feedbackAttempt;
+
   // ignore: avoid_public_notifier_properties
   /// 꼬리질문 프로세스 실행 여부값을 반환하는 completor
   /// 다른 provider에서 해당 값을 접근하여 필요한 예외처리 로직을 실행함
@@ -40,6 +43,7 @@ class ChatMessageHistory extends _$ChatMessageHistory {
 
   @override
   FutureOr<List<BaseChatEntity>> build() async {
+    ref.onDispose(() => _feedbackAttempt = null);
     final room = ref.read(selectedChatRoomProvider);
 
     // 단골 질문 (주제별, 실전형)
@@ -122,10 +126,24 @@ class ChatMessageHistory extends _$ChatMessageHistory {
   /// 4) 피드백 채팅이 전달된 이후 가이드 채팅과 다음 질문 채팅을 전달
   ///
   Future<void> handleFeedbackProgress(AnswerChatEntity userAnswer) async {
-    AnswerChatEntity? resolvedUserAnswer;
-    late bool isAnswerCorrect;
-
     final room = ref.read(selectedChatRoomProvider);
+    final attempt = Object();
+    _feedbackAttempt = attempt;
+    AnswerState? submittedAnswerState;
+    var feedbackAccepted = false;
+
+    bool isCurrentAttempt() =>
+        identical(_feedbackAttempt, attempt) &&
+        ref.read(selectedChatRoomProvider).id == room.id;
+
+    void onSubmissionFailed([Object? error, StackTrace? stackTrace]) {
+      if (!isCurrentAttempt()) return;
+      _feedbackAttempt = null;
+      if (!isFollowUpProcessActive.isCompleted) {
+        isFollowUpProcessActive.complete(false);
+      }
+      _onAiFeedbackErrorOccured(userAnswer, error, stackTrace);
+    }
 
     final chatHistory = [
       ...state.requireValue
@@ -145,36 +163,14 @@ class ChatMessageHistory extends _$ChatMessageHistory {
         interviewType: room.type,
         level: room.interviewLevel,
         userName: ref.read(userInfoProvider).requireValue!.nickname!,
-        onError: _onAiFeedbackErrorOccured,
+        onError: onSubmissionFailed,
         youtubeExtra: room.youtubeExtra,
-        checkAnswer: ({required AnswerState answerState}) async {
-          /// 만약 정상 작동하지 못했다면
-          /// 기존 응답 메세지를 제거하고
-          /// 팝업을 노출
+        checkAnswer: ({required AnswerState answerState}) {
+          if (!isCurrentAttempt()) return;
           if (answerState == AnswerState.error) {
-            _onAiFeedbackErrorOccured();
+            onSubmissionFailed();
           } else {
-            /// 2) 유저의 답변 정답 여부 확인
-            resolvedUserAnswer = await _updateUserAnswerState(
-              answerState: answerState,
-              targetChatHistory: chatHistory,
-            );
-
-            if (resolvedUserAnswer == null) {
-              _onAiFeedbackErrorOccured();
-              return;
-            }
-
-            final uploadTargetChat =
-                chatHistory.whereType<QuestionChatEntity>().toList().last;
-
-            if (uploadTargetChat.isFollowUpQuestion) {
-              resolvedUserAnswer = resolvedUserAnswer!.copyWith(
-                followUpQuestion: uploadTargetChat.message.value,
-              );
-            }
-
-            isAnswerCorrect = answerState.isCorrect;
+            submittedAnswerState = answerState;
           }
         },
         onFeedBackCompleted: (
@@ -184,28 +180,32 @@ class ChatMessageHistory extends _$ChatMessageHistory {
               '\n👀feedback: ${feedbackResponse.feedback}\n👀score: ${feedbackResponse.score}\n👀isFollowUpQuestionNeeded: ${feedbackResponse.isFollowUpQuestionNeeded}\n',
             );
           }
-          if (resolvedUserAnswer == null) {
-            _onAiFeedbackErrorOccured();
+          if (!isCurrentAttempt() || feedbackAccepted) return;
+          final answerState = submittedAnswerState;
+          if (answerState == null) {
+            onSubmissionFailed();
             return;
           }
+
+          feedbackAccepted = true;
+          final resolvedUserAnswer = await _updateUserAnswerState(
+            answerState: answerState,
+            targetChatHistory: chatHistory,
+          );
+          if (!isCurrentAttempt()) return;
+          final isAnswerCorrect = answerState.isCorrect;
 
           unawaited(
             FirebaseAnalytics.instance.logEvent(
               name: 'Question Answered',
               parameters: {
-                'qna_id': resolvedUserAnswer!.qnaId,
+                'qna_id': resolvedUserAnswer.qnaId,
                 'is_correct': isAnswerCorrect.toString(),
               },
             ),
           );
 
-          late QuestionChatEntity nextQuestionChat;
-          late GuideChatEntity guideChat;
-          late String guideMessage;
-          late ChatQnaEntity newQna;
-          late FeedbackChatEntity feedbackChat;
-
-          feedbackChat = FeedbackChatEntity.createStatic(
+          final feedbackChat = FeedbackChatEntity.createStatic(
             message: feedbackResponse.feedback,
             timestamp: DateTime.now(),
             rootQnaId: rootQna.qna.id,
@@ -217,15 +217,14 @@ class ChatMessageHistory extends _$ChatMessageHistory {
           /// 1. AI가 적절한 꼬리 질문을 생성할 수 있는 상태
           /// 2. 유저의 답변 점수가 1을 초과할 경우
           /// 3. 유저가 꼬리 질문을 비활성화 하지 않았을 경우
-          final isFollowUpProcessActivate =
-              feedbackResponse.isFollowUpQuestionNeeded &&
-                  chatHistory.whereType<QuestionChatEntity>().length < 2 &&
-                  feedbackResponse.score > 1 &&
-                  ref.read(isFollowUpProcessActiveProvider).isTrue;
+          final shouldAskFollowUp = feedbackResponse.isFollowUpQuestionNeeded &&
+              chatHistory.whereType<QuestionChatEntity>().length < 2 &&
+              feedbackResponse.score > 1 &&
+              ref.read(isFollowUpProcessActiveProvider).isTrue;
 
-          isFollowUpProcessActive.complete(isFollowUpProcessActivate);
+          if (shouldAskFollowUp) {
+            isFollowUpProcessActive.complete(true);
 
-          if (isFollowUpProcessActivate) {
             /// 꼬리질문일 경우
             /// root 질문에 대항 피드백 chat도 포함시켜
             /// 적절한 꼬리 질문을 생성할 수 있도록함
@@ -233,7 +232,9 @@ class ChatMessageHistory extends _$ChatMessageHistory {
             await _startFollowUpQuestion(
               rootFeedbackResponse: feedbackResponse,
               chatHistory: chatHistory,
-              rootAnswerChat: resolvedUserAnswer!,
+              rootAnswerChat: resolvedUserAnswer,
+              isCurrentAttempt: isCurrentAttempt,
+              onError: onSubmissionFailed,
             );
 
             /// !!! 꼬리 질문이 있을 경우 '리턴' 하여 프로세스 중단 !!!
@@ -241,26 +242,28 @@ class ChatMessageHistory extends _$ChatMessageHistory {
           }
 
           /// 4) 피드백 채팅이 전달된 이후 가이드 채팅과 다음 질문 채팅을 전달
-          final isCompleted =
-              ref.read(chatQnasProvider.notifier).isEveryQnaCompleted();
-
-          /// 다음 면접 질문을 제시
-          if (!isCompleted) {
-            newQna = _getNewQna()!;
+          final nextQna =
+              ref.read(chatQnasProvider).requireValue.firstWhereOrNull(
+                    (qna) =>
+                        !qna.hasUserResponded &&
+                        qna.qna.id != resolvedUserAnswer.rootQnaId,
+                  );
+          final String guideMessage;
+          if (nextQna != null) {
             guideMessage = rootNavigatorKey.currentContext!.tr(
               LocaleKeys.undefined_next_question_prompt,
               namedArgs: {
                 'topic': room.type.typedBranch(
-                  common: (_) =>
-                      StoredTopics.getById(newQna.qna.id.getFirstPartOfSpliited)
-                          .text,
+                  common: (_) => StoredTopics.getById(
+                          nextQna.qna.id.getFirstPartOfSpliited)
+                      .text,
                   resume: (_) => '',
                   youtube: (_) => '',
                   proficiency: (_) {
                     final uniqueTechSetIds =
                         room.techsetTopics.map((e) => e.id).toSet();
                     if (uniqueTechSetIds.length > 1) {
-                      return (newQna.qna as ProficiencyQnaEntity).techSet.name;
+                      return (nextQna.qna as ProficiencyQnaEntity).techSet.name;
                     }
                     return '';
                   },
@@ -273,52 +276,49 @@ class ChatMessageHistory extends _$ChatMessageHistory {
           }
 
           /// NOTE : 순서 주의
-          guideChat = GuideChatEntity.createStatic(
+          final guideChat = GuideChatEntity.createStatic(
             message: guideMessage,
             timestamp: DateTime.now(),
           );
 
-          if (!isCompleted) {
-            nextQuestionChat = QuestionChatEntity.createStatic(
-              qnaId: newQna.qna.id,
-              rootQnaId: newQna.qna.id,
-              message: newQna.qna.question,
-              timestamp: DateTime.now(),
-            );
-          }
+          final nextQuestionChat = nextQna == null
+              ? null
+              : QuestionChatEntity.createStatic(
+                  qnaId: nextQna.qna.id,
+                  rootQnaId: nextQna.qna.id,
+                  message: nextQna.qna.question,
+                  timestamp: DateTime.now(),
+                );
 
-          await Future.wait(
-            [
-              _uploadMessage([
-                if (!isCompleted) nextQuestionChat,
-                guideChat,
-                feedbackChat,
-                resolvedUserAnswer!,
-              ]).then(
-                (_) => ref
-                    .read(selectedChatRoomProvider.notifier)
-                    .updateProgressInfo(
-                      isCorrect: isAnswerCorrect,
-                      lastChatMessage:
-                          isCompleted ? guideChat : nextQuestionChat,
-                    ),
-              ),
-              showMessage(
-                message: guideChat.overwriteToStream(),
-                onDone: () async {
-                  if (!isCompleted) {
-                    await showMessage(
-                      message: nextQuestionChat.overwriteToStream(),
-                    );
-                  }
-                },
-              ),
-            ],
+          await _uploadMessage([
+            if (nextQuestionChat != null) nextQuestionChat,
+            guideChat,
+            feedbackChat,
+            resolvedUserAnswer,
+          ]);
+          if (!isCurrentAttempt()) return;
+          await ref
+              .read(chatQnasProvider.notifier)
+              .updateState(resolvedUserAnswer);
+          if (!isCurrentAttempt()) return;
+          ref.read(selectedChatRoomProvider.notifier).updateProgressInfo(
+                isCorrect: isAnswerCorrect,
+                lastChatMessage: nextQuestionChat ?? guideChat,
+              );
+          isFollowUpProcessActive.complete(false);
+          await showMessage(
+            message: guideChat.overwriteToStream(),
+            onDone: () {
+              if (nextQuestionChat != null && isCurrentAttempt()) {
+                showMessage(message: nextQuestionChat.overwriteToStream());
+              }
+            },
           );
         },
       ),
     );
 
+    if (!isCurrentAttempt()) return;
     await showMessage(
       message: FeedbackChatEntity(
         message: response,

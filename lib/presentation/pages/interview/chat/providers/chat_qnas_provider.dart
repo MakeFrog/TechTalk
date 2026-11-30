@@ -108,36 +108,19 @@ class ChatQnas extends _$ChatQnas {
         : qnas[targetQnaIndex].copyWith(
             followUpQna: FollowUpQnaEntity.fromAnswerChatEntity(message));
 
-    /// 일반 Qna
     if (isRootQna) {
-      unawaited(
-        Future.wait(
-          [
-            update((previous) {
-              previous.removeAt(targetQnaIndex);
-              return [...previous, resolvedQna];
-            }),
-            if (room.type.isCommonQuestionType) _updateWrongAnswer(resolvedQna),
-          ],
-        ),
-      );
-    }
-
-    /// 꼬리 질문 Qna
-    else {
-      unawaited(
-        Future.wait(
-          [
-            update((previous) {
-              final targetArray = previous;
-              final targetIndex =
-                  previous.indexWhere((e) => e.qna.id == resolvedQna.qna.id);
-              targetArray[targetIndex] = resolvedQna;
-              return [...targetArray];
-            }),
-          ],
-        ),
-      );
+      await update((previous) {
+        previous.removeAt(targetQnaIndex);
+        return [...previous, resolvedQna];
+      });
+      if (room.type.isCommonQuestionType) {
+        unawaited(_updateWrongAnswer(resolvedQna));
+      }
+    } else {
+      await update((previous) {
+        previous[targetQnaIndex] = resolvedQna;
+        return [...previous];
+      });
     }
   }
 

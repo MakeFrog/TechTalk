@@ -13,7 +13,7 @@ JobGroupModel _$JobGroupModelFromJson(Map<String, dynamic> json) =>
       id: json['id'] as String,
       youtubeContentCount: (json['youtube_content_count'] as num).toInt(),
       youtubeContentCountKo: (json['youtube_content_count_ko'] as num).toInt(),
-      blogContentCount: (json['blog_content_count'] as num).toInt(),
+      blogContentCount: (json['blog_content_count'] as num?)?.toInt() ?? 0,
       blogContentCountKo: (json['blog_content_count_ko'] as num).toInt(),
     );
 

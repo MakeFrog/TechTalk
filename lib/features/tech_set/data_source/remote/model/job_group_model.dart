@@ -10,6 +10,7 @@ class JobGroupModel {
   final String koName;
   final int youtubeContentCount;
   final int youtubeContentCountKo;
+  @JsonKey(defaultValue: 0)
   final int blogContentCount;
   final int blogContentCountKo;
 

@@ -25,7 +25,7 @@ class GetOneLineInterViewFeedbackUseCase extends BaseNoFutureUseCase<
           functionCall: FunctionCall.auto,
           messages: _createChatMessage(param),
           maxToken: 300,
-          model: Gpt4ChatModel(),
+          model: ChatModelFromValue(model: 'gpt-4.1-mini'),
           temperature: 0.5,
           stream: true,
           user: FirebaseAuth.instance.currentUser!.uid,

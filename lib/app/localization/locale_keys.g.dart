@@ -445,6 +445,7 @@ abstract class  LocaleKeys {
   static const youtubeDetail_buttonConfirm = 'youtubeDetail.buttonConfirm';
   static const youtubeDetail_loadingTitle = 'youtubeDetail.loadingTitle';
   static const youtubeDetail_loadingDescription = 'youtubeDetail.loadingDescription';
+  static const youtubeDetail_openOnYoutube = 'youtubeDetail.openOnYoutube';
   static const youtubeDetail = 'youtubeDetail';
   static const errors_error = 'errors.error';
   static const errors_photoUploadError = 'errors.photoUploadError';

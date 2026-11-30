@@ -24,10 +24,16 @@ class FeedbackResponseEntity {
     List<BaseChatEntity> relatedChatHistory,
     String userName,
   ) {
+    final score = int.tryParse(json['score'].toString());
+    final followUp = bool.tryParse(json['isFollowUpQuestionNeeded'].toString());
+    if (score == null || score < 0 || score > 5 || followUp == null) {
+      throw const FormatException(
+          'Invalid interview feedback score or follow-up');
+    }
     return FeedbackResponseEntity(
       feedback: feedback,
-      score: json['score'],
-      isFollowUpQuestionNeeded: json['isFollowUpQuestionNeeded'],
+      score: score,
+      isFollowUpQuestionNeeded: followUp,
       topicQuestion: topicQuestion,
       relatedChatHistory: relatedChatHistory,
       userName: userName,
@@ -45,7 +51,8 @@ class FeedbackResponseEntity {
     return FeedbackResponseEntity(
       feedback: feedback ?? this.feedback,
       score: score ?? this.score,
-      isFollowUpQuestionNeeded: isFollowUpQuestionNeeded ?? this.isFollowUpQuestionNeeded,
+      isFollowUpQuestionNeeded:
+          isFollowUpQuestionNeeded ?? this.isFollowUpQuestionNeeded,
       topicQuestion: topicQuestion ?? this.topicQuestion,
       relatedChatHistory: relatedChatHistory ?? this.relatedChatHistory,
       userName: userName ?? this.userName,

@@ -8,24 +8,31 @@ class _RecommendedTechSetsView extends ConsumerWidget
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final jobGroups = userJobGroupCollection(ref);
+    final skills = userSkillCollection(ref);
+
+    if (jobGroups.isEmpty && skills.isEmpty) return const SizedBox.shrink();
+
     return Padding(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildTechSetListView(
-            ref,
-            title: context
-                .tr(LocaleKeys.interview_proficiency_recommended_jobGroup),
-            techSets: userJobGroupCollection(ref),
-          ),
-          const Gap(16),
-          _buildTechSetListView(
-            ref,
-            title:
-                context.tr(LocaleKeys.interview_proficiency_recommended_skill),
-            techSets: userSkillCollection(ref),
-          ),
+          if (jobGroups.isNotEmpty)
+            _buildTechSetListView(
+              ref,
+              title: context
+                  .tr(LocaleKeys.interview_proficiency_recommended_jobGroup),
+              techSets: jobGroups,
+            ),
+          if (jobGroups.isNotEmpty && skills.isNotEmpty) const Gap(16),
+          if (skills.isNotEmpty)
+            _buildTechSetListView(
+              ref,
+              title: context
+                  .tr(LocaleKeys.interview_proficiency_recommended_skill),
+              techSets: skills,
+            ),
         ],
       ),
     );

@@ -8,7 +8,7 @@ import flutter_local_notifications
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    // flutter_local_notifications에서 필요한 Plugin Registrant Callback 설정
+      // flutter_local_notifications에서 필요한 Plugin Registrant Callback 설정
     FlutterLocalNotificationsPlugin.setPluginRegistrantCallback { (registry) in
       GeneratedPluginRegistrant.register(with: registry)
     }

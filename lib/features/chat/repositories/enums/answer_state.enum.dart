@@ -16,7 +16,7 @@ enum AnswerState {
 
   const AnswerState(this.tag, this.str);
 
-  bool get isCompleted => this == AnswerState.wrong || this == AnswerState.correct;
+  bool get isCompleted => isCorrect || isWrongOrInappropriate;
   bool get isInitial => this == AnswerState.initial;
   bool get isLoading => this == AnswerState.loading;
   bool get isError => this == AnswerState.error;

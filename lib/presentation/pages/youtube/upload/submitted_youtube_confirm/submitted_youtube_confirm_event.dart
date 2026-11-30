@@ -24,10 +24,8 @@ mixin class SubmittedYoutubeConfirmEvent {
 
       unawaited(EasyLoading.dismiss());
 
-      response.fold(
-        onSuccess: (video) {
-          targetVide = video;
-        },
+      final fetchedVideo = response.fold(
+        onSuccess: (video) => video,
         onFailure: (e) {
           log('sbmitted_youtube_confirm_event : 유튜브 AI 분석 실패 : $e');
           final targetException =
@@ -44,9 +42,11 @@ mixin class SubmittedYoutubeConfirmEvent {
                   $extra: alreadyUploadedVideo, failedType: targetType)
               .go(ref.context);
 
-          return;
+          return null;
         },
       );
+      if (fetchedVideo == null) return;
+      targetVide = fetchedVideo;
     }
 
     AnalyzeYoutubeRoute(targetVide).go(ref.context);

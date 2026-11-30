@@ -224,23 +224,23 @@ class _SummaryTabView extends HookConsumerWidget
       ),
       builder: (context, ref, title) {
         return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (relatedVideoAsync(ref).isLoading ||
-                (relatedVideoAsync(ref).hasValue &&
-                    (relatedVideoAsync(ref).value?.isNotEmpty ?? false))) ...[
-              title!,
-              const Gap(8),
-            ],
-            relatedVideoAsync(ref).whenFetchOrNull(
-              data: (relatedVideos) {
+            title!,
+            const Gap(8),
+            relatedVideoAsync(ref).when(
+              loading: ExpandableYoutubeContentGridView.createSkeleton,
+              data: (videos) {
+                if (videos.isEmpty) {
+                  return Text(tr(LocaleKeys.youtube_noResults));
+                }
                 return ExpandableYoutubeContentGridView(
-                  video: relatedVideos,
-                  onTap: (video) {
-                    onRelatedVideoTapped(ref, video: video);
-                  },
+                  video: videos,
+                  onTap: (video) => onRelatedVideoTapped(ref, video: video),
                 );
               },
-              error: (_, __) => const EmptyBox(),
+              error: (_, __) =>
+                  Text(tr(LocaleKeys.undefined_errorOccurredPleaseTryAgain)),
             ),
           ],
         );
