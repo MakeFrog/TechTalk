@@ -19,6 +19,7 @@ final class InterviewLocalDataSourceImpl extends InterviewLocalDataSource {
           'id': key,
           'name': value.first,
           'youtubeContentCount': 0,
+          'blogContentCount': 0,
         });
         return MapEntry(jobGroup, value.sublist(1));
       });
@@ -43,7 +44,8 @@ final class InterviewLocalDataSourceImpl extends InterviewLocalDataSource {
 
   @override
   Future<void> storeTechSetQuestionHistory<T extends TechSetEntity>(
-      List<Map<T, List<String>>> history) async {
+    List<Map<T, List<String>>> history,
+  ) async {
     final box = _box.get('proficiency_question_history') ??
         ProficiencyQuestionHistoryBox(
           skillQuestionSet: [],

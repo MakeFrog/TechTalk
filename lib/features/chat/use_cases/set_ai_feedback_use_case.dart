@@ -19,100 +19,101 @@ import 'package:techtalk/features/topic/repositories/entities/common_qna_entity.
 
 class SetAiFeedbackUseCase extends BaseNoFutureUseCase<GetQuestionFeedbackParam,
     BehaviorSubject<String>> {
-  AiAnswerProgress state = AiAnswerProgress.init;
+  SetAiFeedbackUseCase({
+    Stream<String> Function(GetQuestionFeedbackParam)? requestFeedback,
+  }) : _requestFeedback = requestFeedback ?? _requestFeedbackFromApi;
+
+  final Stream<String> Function(GetQuestionFeedbackParam) _requestFeedback;
 
   @override
   BehaviorSubject<String> call(GetQuestionFeedbackParam param) {
-    final BehaviorSubject<String> streamedAdviceResponse =
-        BehaviorSubject<String>();
-    state = AiAnswerProgress.onProgress;
+    final feedback = BehaviorSubject<String>();
+    unawaited(_readFeedback(param, feedback));
+    return feedback;
+  }
 
-    String response = '';
-    String jsonResponse = '';
-    bool isCollectingJson = false;
-
-    /// OpenAI에서 발생하는 429에러 등등을 잡기 위해서는 runZonedGuarded 로 감싸주어야 함
-    runZonedGuarded(() {
-      OpenAI.instance
-          .onChatCompletionSSE(
-        request: ChatCompleteText(
-          functionCall: FunctionCall.auto,
-          messages: _createChatMessage(param),
-          maxToken: 300,
-          model: Gpt4ChatModel(),
-          temperature: 0.5,
-          stream: true,
-          user: FirebaseAuth.instance.currentUser!.uid,
-        ),
-      )
-          .transform(
-        StreamTransformer.fromHandlers(
-          handleError: (error, stackTrace, sink) {
-            param.onError(error, stackTrace);
-          },
-        ),
-      ).listen(
-        // NOTE: 희한하게 openAI에 429 에러같은게 뜨면 여기서는 안잡힌다.
-        onError: param.onError,
-        cancelOnError: true,
-        (it) {
-          it as ChatResponseSSE;
-          final chunk = it.choices?.last.message?.content ?? '';
-
-          if (chunk.isEmpty) return;
-
-          if (_isStartingJsonCollection(chunk, isCollectingJson)) {
-            // JSON 수집 시작
-            isCollectingJson = true;
-            final jsonStartIndex = chunk.indexOf('{');
-            jsonResponse = chunk.substring(jsonStartIndex);
-            response += chunk.substring(0, jsonStartIndex);
-            streamedAdviceResponse.add(response); // JSON 이전의 데이터만 스트림에 추가
-          } else if (isCollectingJson) {
-            // JSON 수집 중
-            jsonResponse += chunk;
-          } else {
-            // JSON이 아닌 일반 텍스트 부분을 사용자에게 스트림으로 전달
-            response += chunk;
+  Future<void> _readFeedback(
+    GetQuestionFeedbackParam param,
+    BehaviorSubject<String> feedback,
+  ) async {
+    var response = '';
+    final metadata = StringBuffer();
+    AnswerState? answerState;
+    try {
+      await for (final chunk in _requestFeedback(param)) {
+        if (chunk.isEmpty) continue;
+        if (metadata.isNotEmpty) {
+          metadata.write(chunk);
+          continue;
+        }
+        final metadataStart = chunk.indexOf('{');
+        response +=
+            metadataStart < 0 ? chunk : chunk.substring(0, metadataStart);
+        if (metadataStart >= 0) metadata.write(chunk.substring(metadataStart));
+        if (answerState == null) {
+          for (final candidate in [
+            AnswerState.correct,
+            AnswerState.wrong,
+            AnswerState.inappropriate,
+          ]) {
+            if (response.trimLeft().startsWith(candidate.tag)) {
+              answerState = candidate;
+              param.checkAnswer(answerState: candidate);
+              unawaited(HapticFeedback.lightImpact());
+              break;
+            }
           }
+        }
+        feedback.add(_formatAdvice(response));
+      }
 
-          _setCorrectnessIfNeeded(response, param.checkAnswer);
-          streamedAdviceResponse.add(_formatAdvice(response));
-
-          // JSON 데이터 수집 완료 여부 확인
-          if (_isJsonCollectionComplete(jsonResponse, isCollectingJson)) {
-            final feedbackResponse = _parseAndHandleJsonResponse(
-              jsonResponse: jsonResponse,
-              feedback: _formatAdvice(response),
-              param: param,
-            );
-
-            jsonResponse = ''; // JSON 수집 상태 초기화
-            isCollectingJson = false;
-
-            return param.onFeedBackCompleted(
-                feedbackResponse: feedbackResponse);
-          }
-        },
-        onDone: () {
-          /// 응답이 종료된 이후
-          /// 1) Stream 닫기
-          /// 2) 응답 진행 상태 초기화
-          state = AiAnswerProgress.init;
-          streamedAdviceResponse.close();
-        },
+      final advice = _formatAdvice(response);
+      if (answerState == null || advice.isEmpty || metadata.isEmpty) {
+        throw const FormatException('Incomplete interview feedback');
+      }
+      final json = jsonDecode(metadata.toString().trim().replaceFirst(
+            RegExp(r'\s*```$'),
+            '',
+          ));
+      if (json is! Map<String, dynamic>) {
+        throw const FormatException('Invalid interview feedback metadata');
+      }
+      await param.onFeedBackCompleted(
+        feedbackResponse: FeedbackResponseEntity.fromJson(
+          json,
+          advice,
+          param.qna,
+          param.chatHistory,
+          param.userName,
+        ),
       );
-    }, (error, stackTrace) {
-      print('에러 이유 : ${error}');
+    } catch (error, stackTrace) {
       param.onError(error, stackTrace);
-    });
+    } finally {
+      await feedback.close();
+    }
+  }
 
-    return streamedAdviceResponse;
+  static Stream<String> _requestFeedbackFromApi(
+      GetQuestionFeedbackParam param) {
+    return OpenAI.instance
+        .onChatCompletionSSE(
+          request: ChatCompleteText(
+            functionCall: FunctionCall.auto,
+            messages: _createChatMessage(param),
+            maxToken: 300,
+            model: ChatModelFromValue(model: 'gpt-4.1-mini'),
+            temperature: 0.5,
+            stream: true,
+            user: FirebaseAuth.instance.currentUser!.uid,
+          ),
+        )
+        .map((event) => event.choices?.lastOrNull?.message?.content ?? '');
   }
 
   /// 프롬프트 메세지 히스토리를 만드는 함수
   /// 추후에 메세지 히스토리 기반으로 채팅을 구현할 수도 있을 것 같아 따로 분리했습니다.
-  List<Map<String, dynamic>> _createChatMessage(
+  static List<Map<String, dynamic>> _createChatMessage(
       GetQuestionFeedbackParam param) {
     return [
       param.interviewType.typedBranch(
@@ -201,7 +202,7 @@ class SetAiFeedbackUseCase extends BaseNoFutureUseCase<GetQuestionFeedbackParam,
       Messages(
         role: Role.system,
         content:
-            '먼저 반드시 면접자의 답변에 대한 조언을 80글자 이내의 문자열 형태로 제공해야 합니다. 조언 가장 앞에 면접자의 답변이 틀렸다면 [w]를, 답변이 맞았다고 판단되면 [c]를 붙입니다. 조언을 제공한 다음, 유저의 답변을 평가하여 JSON형식으로 0~5점 사이의 점수와, 꼬리질문 필요 여부를 제공해주세요. 꼬리질문은 유저의 면접 답변을 기반으로 면접관이 제시한 질문에 대해 확실하고 심화적인 이해를 가지고 있는지 확인하기 위해 필요합니다. JSON 형식은 {"score": "점수", "isFollowUpQuestionNeeded": "꼬리 질문 필요 여부", }입니다. score과 isFollowUpQuestionNeeded는 필수값입니다',
+            '먼저 반드시 면접자의 답변에 대한 조언을 80글자 이내의 문자열 형태로 제공해야 합니다. 조언 가장 앞에 면접자의 답변이 틀렸다면 [w]를, 답변이 맞았다고 판단되면 [c]를 붙입니다. 조언을 제공한 다음, 유저의 답변을 평가하여 JSON형식으로 0~5점 사이의 점수와, 꼬리질문 필요 여부를 제공해주세요. 꼬리질문은 유저의 면접 답변을 기반으로 면접관이 제시한 질문에 대해 확실하고 심화적인 이해를 가지고 있는지 확인하기 위해 필요합니다. JSON 형식은 {"score": 3, "isFollowUpQuestionNeeded": false}입니다. score은 0~5 정수이며 isFollowUpQuestionNeeded는 불리언입니다. 두 값을 모두 포함해주세요.',
 
         /// 꼬리질문까지 생성할 경우 프롬프트 - 추후에 꼬리질문 usecase에서 사용하기 위해 임시 주석해두었습니다.
         /* '먼저 유저의 답변에 대한 피드백을 80글자 이내의 문자열 형태로 반드시 제공해야 합니다. 조언 가장 앞에 면접자의 답변이 틀렸다면 [w]를, 답변이 맞았다고 판단되면 [c]를 붙입니다. 조언을 제공한 다음, 유저의 답변에 대한 점수를 0~5점까지로 매긴 뒤 점수가 1점 이상이고 면접자가 주제에 대한 심화적인 이해를 가지고 있는지 확인하기 위한 꼬리질문이 필요할 경우 JSON 형식으로 0~5점 사이의 점수, 꼬리질문, 꼬리질문이 필요한 이유를 제공해주세요. 꼬리질문은 제시된 질문과 연관이 있어야 합니다. JSON 형식은 {"score": 점수, "followUpQuestion": "꼬리 질문", "cause": "꼬리질문이 나온 이유" }입니다. score은 필수값입니다' */
@@ -209,75 +210,15 @@ class SetAiFeedbackUseCase extends BaseNoFutureUseCase<GetQuestionFeedbackParam,
     ];
   }
 
-  bool _isStartingJsonCollection(String chunk, bool isCollectingJson) {
-    return !isCollectingJson && chunk.contains('{');
-  }
-
-  bool _isJsonCollectionComplete(String jsonResponse, bool isCollectingJson) {
-    return isCollectingJson && jsonResponse.contains('}');
-  }
-
-  FeedbackResponseEntity _parseAndHandleJsonResponse(
-      {required String jsonResponse,
-      required String feedback,
-      required GetQuestionFeedbackParam param}) {
-    try {
-      final parsedData = jsonDecode(jsonResponse) as Map<String, dynamic>;
-      return FeedbackResponseEntity.fromJson(
-        parsedData,
-        feedback,
-        param.qna,
-        param.chatHistory,
-        param.userName,
-      );
-    } catch (e) {
-      return FeedbackResponseEntity(
-        feedback: feedback,
-        score: 0,
-        isFollowUpQuestionNeeded: false,
-        topicQuestion: param.qna,
-        userName: param.userName,
-        relatedChatHistory: param.chatHistory,
-      );
-    }
-  }
-
-  ///
-  /// 정답 여부를 확인하는 메소드
-  ///
-  void _setCorrectnessIfNeeded(
-    String response,
-    void Function({required AnswerState answerState}) checkAnswer,
-  ) {
-    if (!state.isOnProgress) return;
-
-    late final AnswerState answerState;
-
-    // 모든 AnswerState 값을 순회하면서 적절한 상태를 찾음
-    answerState = AnswerState.values.firstWhere(
-      (state) => response.contains(state.tag),
-      orElse: () => AnswerState.loading,
-    );
-
-    switch (answerState) {
-      case AnswerState.loading:
-        break;
-      case AnswerState.initial:
-      case AnswerState.error:
-      case AnswerState.correct:
-      case AnswerState.wrong:
-      case AnswerState.inappropriate:
-        HapticFeedback.lightImpact();
-        state = AiAnswerProgress.completed;
-        checkAnswer.call(answerState: answerState);
-    }
-  }
-
   /// 응답값 포맷
   /// 1. [c] & [w] 인디에키터 포맷, [AnswerState]
   /// 2. 불필요 줄바꿈 제거
   String _formatAdvice(String response) {
-    String formattedText = response.replaceAll('\n', '').trim();
+    String formattedText = response
+        .trimRight()
+        .replaceFirst(RegExp(r'```(?:json)?$'), '')
+        .replaceAll('\n', '')
+        .trim();
 
     if (formattedText.length <= 3) return '';
 
@@ -299,7 +240,7 @@ typedef GetQuestionFeedbackParam = ({
   InterviewType interviewType,
   InterviewLevel level,
   YoutubeInterviewRoomEntity? youtubeExtra,
-  void Function(
+  FutureOr<void> Function(
       {required FeedbackResponseEntity feedbackResponse}) onFeedBackCompleted,
   void Function({required AnswerState answerState}) checkAnswer,
   void Function(Object error, StackTrace startTrace) onError,

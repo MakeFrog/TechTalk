@@ -3,14 +3,11 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
+import 'package:techtalk/app/style/index.dart';
 import 'package:techtalk/app/util/app_formatter.dart';
 import 'package:techtalk/core/index.dart';
-import 'package:techtalk/core/services/app_size.dart';
-import 'package:techtalk/features/blog/repository/entity/company_set.dart';
-import 'package:transparent_image/transparent_image.dart';
-import 'package:techtalk/app/style/app_color.dart';
-import 'package:techtalk/app/style/index.dart';
 import 'package:techtalk/features/blog/repository/entity/blog_shell_entity.dart';
+import 'package:techtalk/features/blog/repository/entity/company_set.dart';
 import 'package:techtalk/presentation/widgets/common/box/empty_box.dart';
 import 'package:techtalk/presentation/widgets/common/box/skeleton_box.dart';
 import 'package:techtalk/presentation/widgets/common/chip/outlined_chip.dart';
@@ -34,6 +31,8 @@ class BlogContentItemView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final company = CompanySet().getCompany(item.blogId);
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: BounceTapper(
@@ -120,7 +119,8 @@ class BlogContentItemView extends StatelessWidget {
                     () => [
                       ...item.relatedJobGroups
                           .map(ContentFilterCategory.fromJob),
-                      ...item.relatedSkills.map(ContentFilterCategory.fromSkill)
+                      ...item.relatedSkills
+                          .map(ContentFilterCategory.fromSkill),
                     ]..shuffle(),
                   );
 
@@ -222,58 +222,35 @@ class BlogContentItemView extends StatelessWidget {
                 thickness: 0.7,
                 color: AppColor.of.gray1,
               ),
-              if (item.isCompanyBlog)
-                HookBuilder(
-                  builder: (context) {
-                    final company =
-                        useMemoized(() => CompanySet().getCompany(item.blogId));
-                    return Row(
+              if (company != null)
+                Row(
+                  children: [
+                    _CompanyLogo(company: company),
+                    const Gap(10),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: CachedNetworkImage(
-                            imageUrl: company?.logoUrl ?? '',
-                            width: 32,
-                            height: 32,
-                            fit: BoxFit.cover,
-                            errorWidget: (context, error, stackTrace) {
-                              return Icon(
-                                Icons.image_not_supported_outlined,
-                                color: AppColor.of.gray4,
-                                size: 32,
-                              );
-                            },
-                          ),
-                        ),
-                        const Gap(10),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              company?.name ?? '회사명 없음',
-                              style: AppTextStyle.title3.copyWith(),
-                            ),
-                            if (item.author.isNotEmpty)
-                              Text(
-                                item.author,
-                                style: AppTextStyle.alert2.copyWith(
-                                  color: AppColor.of.gray3,
-                                ),
-                              ),
-                          ],
-                        ),
-                        const Spacer(),
                         Text(
-                          AppFormatter.formatDateToYYYYMMDD(
-                            item.publishDate,
-                          ),
-                          style: AppTextStyle.alert2.copyWith(
-                            color: AppColor.of.gray3,
-                          ),
+                          company.name,
+                          style: AppTextStyle.title3.copyWith(),
                         ),
+                        if (item.author.isNotEmpty)
+                          Text(
+                            item.author,
+                            style: AppTextStyle.alert2.copyWith(
+                              color: AppColor.of.gray3,
+                            ),
+                          ),
                       ],
-                    );
-                  },
+                    ),
+                    const Spacer(),
+                    Text(
+                      AppFormatter.formatDateToYYYYMMDD(item.publishDate),
+                      style: AppTextStyle.alert2.copyWith(
+                        color: AppColor.of.gray3,
+                      ),
+                    ),
+                  ],
                 )
               else
                 Row(
@@ -296,6 +273,43 @@ class BlogContentItemView extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _CompanyLogo extends StatelessWidget {
+  const _CompanyLogo({required this.company});
+
+  final CompanyInfoEntity company;
+  static const double _size = 32;
+
+  @override
+  Widget build(BuildContext context) {
+    final placeholder = Icon(
+      Icons.image_not_supported_outlined,
+      color: AppColor.of.gray4,
+      size: _size,
+    );
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      // Original MakeFrog crawler logos from tech-talk-tech-blog-clawling-server/src/blogLogo.
+      child: Image.asset(
+        'assets/company_logos/${company.id}.png',
+        width: _size,
+        height: _size,
+        fit: BoxFit.contain,
+        errorBuilder: (context, error, stackTrace) {
+          if (company.logoUrl.isEmpty) return placeholder;
+          return CachedNetworkImage(
+            imageUrl: company.logoUrl,
+            width: _size,
+            height: _size,
+            fit: BoxFit.contain,
+            errorWidget: (context, url, error) => placeholder,
+          );
+        },
       ),
     );
   }

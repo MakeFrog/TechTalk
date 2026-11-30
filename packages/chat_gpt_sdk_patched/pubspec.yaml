@@ -1,0 +1,16 @@
+name: chat_gpt_sdk
+description: TechTalk patched fork of chat_gpt_sdk 3.1.4 with dynamic extra-header injection.
+version: 3.1.4+techtalk.1
+publish_to: "none"
+
+environment:
+  sdk: ^3.5.3
+
+dependencies:
+  dio: ^5.7.0
+  dio_compatibility_layer: ^0.1.0
+  fetch_client: ^1.1.2
+  http_parser: ^4.0.0
+
+dev_dependencies:
+  lints: ^4.0.0

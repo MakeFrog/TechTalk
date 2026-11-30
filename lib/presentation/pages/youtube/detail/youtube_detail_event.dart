@@ -25,11 +25,10 @@ import 'package:techtalk/presentation/pages/youtube/detail/providers/related_you
 import 'package:techtalk/presentation/pages/youtube/detail/providers/youtube_content_qna_provider.dart';
 import 'package:techtalk/presentation/pages/youtube/detail/providers/youtube_detail_route_arg_provider.dart';
 import 'package:techtalk/presentation/pages/youtube/detail/providers/youtube_main_info_provider.dart';
-import 'package:techtalk/presentation/pages/youtube/detail/providers/youtube_player_provider.dart';
+import 'package:techtalk/presentation/pages/youtube/detail/providers/youtube_pod_player_provider.dart';
 import 'package:techtalk/presentation/pages/youtube/detail/youtube_detail_state.dart';
 import 'package:techtalk/presentation/pages/youtube/upload/submitted_youtube_confirm/provider/submitted_youtube_confirm_arg_provider.dart';
 import 'package:techtalk/presentation/widgets/common/common.dart';
-import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 mixin class YoutubeDetailEvent {
   ///
@@ -91,11 +90,9 @@ mixin class YoutubeDetailEvent {
     }
     try {
       final videoId = ref.read(youtubeDetailRouteArgProvider).contentId;
-      final youtubeController = ref.read(
-          youtubePlayerProvider(videoId).select((p) => p.youtubeController));
-      await youtubeController.seekTo(
-          seconds: (timestamp?.inSeconds ?? 0).toDouble(),
-          allowSeekAhead: true);
+      await ref
+          .read(youtubePodPlayerProvider(videoId))
+          .seekTo(timestamp ?? Duration.zero);
     } catch (e) {
       log('seek 이동 실패 : $e');
     }
@@ -124,10 +121,7 @@ mixin class YoutubeDetailEvent {
     }
     try {
       final videoId = ref.read(youtubeDetailRouteArgProvider).contentId;
-      final youtubeController = ref.read(
-          youtubePlayerProvider(videoId).select((p) => p.youtubeController));
-      await youtubeController.seekTo(
-          seconds: timeStamp.inSeconds.toDouble(), allowSeekAhead: true);
+      await ref.read(youtubePodPlayerProvider(videoId)).seekTo(timeStamp);
     } catch (e) {
       log('seek 이동 실패 : $e');
     }
@@ -215,10 +209,13 @@ mixin class YoutubeDetailEvent {
   ///
   Future<void> _pauseVideoWithDelay(WidgetRef ref) async {
     final videoId = ref.read(youtubeDetailRouteArgProvider).contentId;
-    final youtubeController = ref.read(
-        youtubePlayerProvider(videoId).select((p) => p.youtubeController));
+    final player = ref.read(youtubePodPlayerProvider(videoId));
     await Future.delayed(const Duration(milliseconds: 800));
-    unawaited(youtubeController.pauseVideo());
+    try {
+      await player.pause();
+    } catch (e) {
+      log('재생 일시 정지 실패 : $e');
+    }
   }
 
   ///
@@ -400,34 +397,5 @@ mixin class YoutubeDetailEvent {
         );
       },
     );
-  }
-}
-
-extension YoutubePlayerControllerEx on YoutubePlayerController {
-  /// Due to a bug we are converting the videoid to url
-  static fromVideoIdd({
-    required String videoId,
-    YoutubePlayerParams params = const YoutubePlayerParams(),
-    bool autoPlay = false,
-    double? startSeconds,
-    double? endSeconds,
-  }) {
-    final controller = YoutubePlayerController(params: params);
-    final url = 'http://www.youtube.com/v/$videoId';
-    if (autoPlay) {
-      controller.loadVideoByUrl(
-        mediaContentUrl: url,
-        startSeconds: startSeconds,
-        endSeconds: endSeconds,
-      );
-    } else {
-      controller.cueVideoByUrl(
-        mediaContentUrl: url,
-        startSeconds: startSeconds,
-        endSeconds: endSeconds,
-      );
-    }
-
-    return controller;
   }
 }

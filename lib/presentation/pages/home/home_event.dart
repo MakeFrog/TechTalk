@@ -28,29 +28,36 @@ mixin class HomeEvent {
   /// 실전 면접 기록 여부에 따라 라우팅을 다르게 진행
   ///
   Future<void> onPracticalCardTapped(WidgetRef ref) async {
-    await EasyLoading.show();
-
-    final hasNotPracticalInterviewRecord =
-        !ref.read(userInfoProvider).requireValue!.hasPracticalInterviewRecord;
-
-    if (hasNotPracticalInterviewRecord) {
-      final chatRooms = await ref.read(practicalChatRoomListProvider.future);
-      if (chatRooms.isEmpty) {
-        routeToTopicSelectPage(ref.context,
-            type: InterviewType.commonPracticalTopic);
-      } else {
-        routeToChatListPage(ref.context,
-            type: InterviewType.commonPracticalTopic, rooms: chatRooms);
-        unawaited(ref
-            .read(userInfoProvider.notifier)
-            .storeUserPracticalRecordExistInfo());
-      }
-    } else {
-      routeToChatListPage(ref.context,
-          type: InterviewType.commonPracticalTopic);
+    const type = InterviewType.commonPracticalTopic;
+    final context = ref.context;
+    if (ref.read(userInfoProvider).valueOrNull?.hasPracticalInterviewRecord ==
+        true) {
+      routeToChatListPage(context, type: type);
+      return;
     }
 
-    unawaited(EasyLoading.dismiss());
+    await EasyLoading.show();
+    try {
+      if (!context.mounted) return;
+      final rooms = await ref.read(practicalChatRoomListProvider.future);
+      if (!context.mounted) return;
+
+      if (rooms.isEmpty) {
+        routeToTopicSelectPage(context, type: type);
+      } else {
+        routeToChatListPage(context, type: type, rooms: rooms);
+        unawaited(
+          ref.read(userInfoProvider.notifier).storeUserPracticalRecordExistInfo(),
+        );
+      }
+    } catch (e, stackTrace) {
+      logger.e(e, stackTrace: stackTrace);
+      if (context.mounted) {
+        routeToChatListPage(context, type: type);
+      }
+    } finally {
+      await EasyLoading.dismiss();
+    }
   }
 
   ///

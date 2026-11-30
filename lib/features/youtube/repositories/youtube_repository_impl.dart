@@ -6,7 +6,6 @@ import 'dart:io';
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:easy_isolate_mixin/easy_isolate_mixin.dart';
 import 'package:flutter/material.dart';
 import 'package:techtalk/app/network/app_youtube_explode.dart';
 import 'package:techtalk/app/router/navigation_context.dart';
@@ -23,15 +22,16 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 part 'youtube_repository_impl_internal.p.dart';
 
-class YoutubeRepositoryImpl
-    with IsolateHelperMixin
-    implements YoutubeRepository {
+class YoutubeRepositoryImpl implements YoutubeRepository {
   YoutubeRepositoryImpl(this._youtubeApiDataSource,
       this._youtubeRemoteDataSource, this._techSetRepository);
 
   final YoutubeExplode _youtubeApiDataSource;
   final YoutubeRemoteDataSource _youtubeRemoteDataSource;
   final TechSetRepository _techSetRepository;
+
+  static const _youtubeLookupTimeout = Duration(seconds: 15);
+  static const _optionalCaptionTimeout = Duration(seconds: 6);
 
   /// Isolate에서 실행될 이미지 프리캐시 작업
   static Future<void> _isolateImagePrecache(List<String> imageUrls) async {
@@ -198,56 +198,56 @@ class YoutubeRepositoryImpl
 
   @override
   Future<Result<YoutubeVideoEntity>> getVideoInfoForUpload(
-      String videoId) async {
+    String videoId,
+  ) async {
     try {
-      final Video video = await _fetchVideo(videoId);
+      final (video, channel) =
+          await _getUploadMetadata(videoId).timeout(_youtubeLookupTimeout);
+      final captions = await _getOptionalUploadCaptions(video.id.value);
 
-      final isAlreadyUploaded = await _youtubeRemoteDataSource
-          .isYoutubeAlreadyUploaded(video.id.value);
-
-      if (isAlreadyUploaded) {
-        throw YtAlreadyUploadedException(video: video);
-      }
-
-      final responses = await Future.wait([
-        /// [NOTE]
-        /// channel 정보는 isolate 적용이 제한됨
-        // _youtubeApiDataSource.channels.get(video.channelId),
-        loadWithIsolate(() => _fetchChannel(video.channelId.value)),
-        loadWithIsolate(() => _fetchCaptionManifest(videoId)),
-      ]);
-
-      final channel = responses[0] as Channel;
-      final manifest = responses[1] as ClosedCaptionManifest;
-
-      /// 자막이 없는 영상
-      if (manifest.tracks.isEmpty) {
-        throw const YtNoCaptionException();
-      }
-
-      if (video.duration != null && video.duration!.inSeconds <= 60) {
-        throw const YtNotEnoughContentDurationException();
-      }
-
-      final ClosedCaptionTrack tracks = await loadWithIsolate(
-          () => _fetchCaptionTrack(trackInfo: manifest.tracks.first));
-
-      final result = YoutubeVideoEntity.fromExplore(
-        video: video,
-        captions: tracks.captions.toList(),
-        channel: channel,
+      return Result.success(
+        YoutubeVideoEntity.fromExplore(
+          video: video,
+          captions: captions,
+          channel: channel,
+        ),
       );
-
-      return Result.success(result);
     } catch (e) {
       log('getYoutubeVideoData : $e');
-      if (e is YoutubeUploadException) {
-        return Result.failure(e);
-      }
-
       return Result.failure(
-        const YtVideoInfoFetchedFailedException(),
+        e is YoutubeUploadException
+            ? e
+            : const YtVideoInfoFetchedFailedException(),
       );
+    }
+  }
+
+  Future<(Video, Channel)> _getUploadMetadata(String videoId) async {
+    final video = await _fetchVideo(videoId);
+    if (await _youtubeRemoteDataSource.isYoutubeAlreadyUploaded(video.id.value)) {
+      throw YtAlreadyUploadedException(video: video);
+    }
+
+    if (video.duration != null && video.duration!.inSeconds <= 60) {
+      throw const YtNotEnoughContentDurationException();
+    }
+
+    return (video, await _fetchChannel(video.channelId.value));
+  }
+
+  Future<List<ClosedCaption>> _getOptionalUploadCaptions(String videoId) async {
+    try {
+      final manifest =
+          await _fetchCaptionManifest(videoId).timeout(_optionalCaptionTimeout);
+      if (manifest.tracks.isEmpty) return [];
+
+      final track = await _fetchCaptionTrackWithFallback(
+        tracks: manifest.tracks.toList(),
+      ).timeout(_optionalCaptionTimeout);
+      return track.captions.toList();
+    } catch (e) {
+      log('[Caption] 자막 가져오기 실패 (계속 진행): $e');
+      return [];
     }
   }
 
@@ -299,26 +299,46 @@ class YoutubeRepositoryImpl
 
   @override
   Future<Result<List<VideoOverviewEntity>>> getRelatedVideo(
-      String contentId) async {
+    String contentId,
+  ) async {
+    if (contentId.isEmpty) return Result.success([]);
+
+    Exception? catalogError;
     try {
-      // Top-level 함수로 contentId를 이용해 비디오를 가져옴
-      final video = await loadWithIsolate(() => _fetchVideo(contentId));
+      final uploadedVideos = await _youtubeRemoteDataSource
+          .getRelatedYoutubeMainContents(contentId)
+          .timeout(const Duration(seconds: 5));
+      if (uploadedVideos.isNotEmpty) {
+        return Result.success(
+          uploadedVideos.map((video) {
+            return VideoOverviewEntity(
+              id: video.id,
+              title: video.title,
+              thumbnailImgUrl: video.thumbnailImgUrl,
+              channelName: video.channel?.name ?? '',
+            );
+          }).toList(),
+        );
+      }
+    } on Exception catch (e) {
+      catalogError = e;
+      log('getRelatedYoutubeMainContents: $e');
+    }
 
-      // Top-level 함수로 관련 비디오 리스트를 가져옴
-      final relatedVideos =
-          await loadWithIsolate(() => _fetchRelatedVideos(video));
+    try {
+      final relatedVideos = await _fetchVideo(contentId)
+          .then(_fetchRelatedVideos)
+          .timeout(const Duration(seconds: 7));
 
-      if (relatedVideos?.isEmpty ?? true) {
-        return Result.success([]);
+      if (relatedVideos == null || relatedVideos.isEmpty) {
+        return catalogError == null
+            ? Result.success([])
+            : Result.failure(catalogError);
       }
 
-      final context = await navigationContext;
-
-      final result = relatedVideos!.map((e) {
-        precacheImage(NetworkImage(e.thumbnails.highResUrl), context);
-        return VideoOverviewEntity.fromVideoExplore(e);
-      }).toList();
-      return Result.success(result);
+      return Result.success(
+        relatedVideos.map(VideoOverviewEntity.fromVideoExplore).toList(),
+      );
     } on Exception catch (e) {
       return Result.failure(e);
     }
@@ -328,15 +348,16 @@ class YoutubeRepositoryImpl
   Future<Result<String>> getScript({required String videoId}) async {
     try {
       final manifest =
-          await loadWithIsolate(() => _fetchCaptionManifest(videoId));
+          await _fetchCaptionManifest(videoId).timeout(_youtubeLookupTimeout);
 
       /// 자막이 없는 영상
       if (manifest.tracks.isEmpty) {
         throw const YtNoCaptionException();
       }
 
-      final caption = await loadWithIsolate(
-          () => _fetchCaptionTrack(trackInfo: manifest.tracks.first));
+      final caption =
+          await _fetchCaptionTrackWithFallback(tracks: manifest.tracks.toList())
+              .timeout(_youtubeLookupTimeout);
 
       String script = '';
 

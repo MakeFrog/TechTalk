@@ -80,7 +80,7 @@ android {
         // You can update the following values to match your application needs.
         // For more information, see: https://docs.flutter.dev/deployment/android#reviewing-the-gradle-build-configuration.
 //        minSdkVersion flutter.minSdkVersion
-        minSdkVersion 23
+        minSdkVersion flutter.minSdkVersion
         targetSdkVersion flutter.targetSdkVersion
         versionCode flutterVersionCode.toInteger()
         versionName flutterVersionName
@@ -127,6 +127,8 @@ dependencies {
 
 configurations.all {
     resolutionStrategy {
-        force 'androidx.webkit:webkit:1.8.0'
+        // webview_flutter_android 4.10.13 이 androidx.webkit:1.15.0 을 요구함
+        // (setPaymentRequestEnabled 등 새 API 사용). 1.15.0 으로 강제.
+        force 'androidx.webkit:webkit:1.15.0'
     }
 }

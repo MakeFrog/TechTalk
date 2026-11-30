@@ -66,6 +66,10 @@ final class AnalyzeAndUploadYoutubeUseCase
     }
 
     try {
+      if (request.captions.isEmpty || request.script.trim().isEmpty) {
+        throw const YtNoCaptionException();
+      }
+
       // 3) 청크별 Future 준비
       //  - 첫 청크(인덱스=0): [GetSummaryFromYoutubeContentUseCase]
       //  - 나머지 청크(인덱스>=1): [GetRemainSummaryFromYoutubeContentUseCase]

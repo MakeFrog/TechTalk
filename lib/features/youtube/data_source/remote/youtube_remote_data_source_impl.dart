@@ -354,6 +354,48 @@ final class YoutubeRemoteDataSourceImpl implements YoutubeRemoteDataSource {
   }
 
   @override
+  Future<List<YoutubeMainModel>> getRelatedYoutubeMainContents(
+    String contentId,
+  ) async {
+    final collection = FirestoreYoutubeRef.collection();
+    final source = (await collection.doc(contentId).get()).data();
+    if (source == null) return [];
+
+    for (final (field, tags) in [
+      ('related_skill_ids', source.relatedSkillIds),
+      ('related_job_group_ids', source.relatedJobGroupIds),
+    ]) {
+      final values = tags.where((tag) => tag != 'undefined').toSet().take(10);
+      if (values.isEmpty) continue;
+
+      final snapshot = await collection
+          .where(field, arrayContainsAny: values.toList())
+          .limit(7)
+          .get();
+      final matches =
+          snapshot.docs.where((doc) => doc.id != contentId).take(6);
+      if (matches.isEmpty) continue;
+
+      return Future.wait(matches.map((doc) async {
+        final video = doc.data().copyWith(id: doc.id);
+        try {
+          final channelSnapshot =
+              await video.channelRef?.get().timeout(const Duration(seconds: 2));
+          final channelData = channelSnapshot?.data();
+          if (channelData is Map<String, dynamic>) {
+            return video.copyWith(channel: ChannelModel.fromJson(channelData));
+          }
+        } catch (_) {
+          // A missing channel label should not hide a related video.
+        }
+        return video;
+      }));
+    }
+
+    return [];
+  }
+
+  @override
   Future<YoutubeMainModel> getSingleYoutubeMainContent(
       {required String contentId}) async {
     try {

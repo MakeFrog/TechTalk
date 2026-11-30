@@ -7,10 +7,12 @@ extension ChatMessageHistoryInternalEvent on ChatMessageHistory {
   ///
   /// 꼬리질문 생성
   ///
-  Future<QuestionChatEntity?> _startFollowUpQuestion({
+  Future<void> _startFollowUpQuestion({
     required List<BaseChatEntity> chatHistory,
     required FeedbackResponseEntity rootFeedbackResponse,
     required AnswerChatEntity rootAnswerChat,
+    required bool Function() isCurrentAttempt,
+    required void Function(Object, StackTrace) onError,
   }) async {
     log('👀: 피드백 필요함!!!!!!');
 
@@ -26,40 +28,39 @@ extension ChatMessageHistoryInternalEvent on ChatMessageHistory {
     final followUpQuestionId =
         '${rootFeedbackResponse.topicQuestion.qna.id}=${const Uuid().v1()}';
 
-    QuestionChatEntity? followUpQuestionChat;
-
     final response = SetAiFollowUpQuestionUseCase().call((
       interviewType: ref.read(selectedChatRoomProvider).type,
       chatHistory: chatHistory,
       youtubeExtra: ref.read(selectedChatRoomProvider).youtubeExtra,
       onFollowUpQuestionCompleted: ({required String followUpQuestion}) async {
-        followUpQuestionChat = QuestionChatEntity.createStatic(
+        if (!isCurrentAttempt()) return;
+        final followUpQuestionChat = QuestionChatEntity.createStatic(
           qnaId: followUpQuestionId,
           rootQnaId: rootFeedbackResponse.topicQuestion.qna.id,
           message: followUpQuestion,
           timestamp: DateTime.now(),
         );
 
-        await _uploadMessage([
-          rootAnswerChat,
-          feedbackChat,
-          followUpQuestionChat!,
-        ]).then(
-          /// 꼬리 질문 제시 이전 root Qna 프로스세 정보 업데이트
-          (_) => ref.read(selectedChatRoomProvider.notifier).updateProgressInfo(
-                isCorrect: rootAnswerChat.answerState.isCorrect,
-                lastChatMessage: followUpQuestionChat!,
-                updateTotalCount: true,
-              ),
-        );
+        await _uploadMessage(
+            [rootAnswerChat, feedbackChat, followUpQuestionChat]);
+        if (!isCurrentAttempt()) return;
+        await ref.read(chatQnasProvider.notifier).updateState(rootAnswerChat);
+        if (!isCurrentAttempt()) return;
+        ref.read(selectedChatRoomProvider.notifier).updateProgressInfo(
+              isCorrect: rootAnswerChat.answerState.isCorrect,
+              lastChatMessage: followUpQuestionChat,
+              updateTotalCount: true,
+            );
       },
       rootQna: rootFeedbackResponse.topicQuestion,
       userName: rootFeedbackResponse.userName,
-      onError: _onAiFeedbackErrorOccured,
+      onError: onError,
     ));
 
     await response.fold(
       onSuccess: (questionStreamChat) async {
+        if (!isCurrentAttempt()) return;
+
         /// 3) 유저 답변에 대한 피드백 채팅 전달
         await showMessage(
           message: QuestionChatEntity(
@@ -70,14 +71,9 @@ extension ChatMessageHistoryInternalEvent on ChatMessageHistory {
         );
       },
       onFailure: (e) {
-        logger.e(e);
-        _rollbackToPreviousChatStep();
-        SnackBarService.showSnackBar(
-            '정답 여부를 판별하는 과정에서 오류가 발생했습니다. 잠시후 다시 시도해주세요.');
+        onError(e, StackTrace.current);
       },
     );
-
-    return followUpQuestionChat;
   }
 
   ///
@@ -110,10 +106,11 @@ extension ChatMessageHistoryInternalEvent on ChatMessageHistory {
   Future<void> _uploadMessage(List<BaseChatEntity> messages) async {
     final interviewType = ref.read(selectedChatRoomProvider).type;
     if (interviewType.isYoutube) return;
-    await createChatMessagesUseCase(
+    final result = await createChatMessagesUseCase(
       messages: messages,
       chatRoomId: ref.read(selectedChatRoomProvider).id,
     );
+    result.getOrThrow();
   }
 
   ///
@@ -144,8 +141,6 @@ extension ChatMessageHistoryInternalEvent on ChatMessageHistory {
 
     await update((_) => chatList);
 
-    await ref.read(chatQnasProvider.notifier).updateState(resolvedAnsweredChat);
-
     return resolvedAnsweredChat;
   }
 
@@ -171,37 +166,46 @@ extension ChatMessageHistoryInternalEvent on ChatMessageHistory {
   ///
   /// AI 응답 과정에서 에러 발생했을 때 실행하는 프로세스
   ///
-  void _onAiFeedbackErrorOccured([Object? error, StackTrace? startTrace]) {
-    logger.e('$startTrace 에러 발생 : $error');
-    _rollbackToPreviousChatStep();
+  void _onAiFeedbackErrorOccured(
+    AnswerChatEntity submission,
+    Object? error,
+    StackTrace? stackTrace,
+  ) {
+    logger.e('$stackTrace 에러 발생 : $error');
+    unawaited(_rollbackToPreviousChatStep(submission.qnaId));
     SnackBarService.showSnackBar(
         tr(LocaleKeys.interview_aiFeedbackErrorOccured));
-
-    /// NOTE 임시 주석
-    // await _rollbackToPreviousChatStep();
-    // final context = rootNavigatorKey.currentContext!;
-    // DialogService.show(
-    //     dialog: AppDialog.singleBtn(
-    //       btnContent: context.tr(LocaleKeys.common_confirm),
-    //       title: context.tr(LocaleKeys.common_errorDetectedTryLater),
-    //       onBtnClicked: () async {
-    //         context.pop();
-    //         context.pop();
-    //       },
-    //     ));
   }
 
   ///
   /// 가장 최근 유저가 질문에 답변하기 이전의 채팅 상태로 롤백
   ///
-  Future<void> _rollbackToPreviousChatStep() async {
-    final chatList = state.requireValue;
+  Future<void> _rollbackToPreviousChatStep(String questionId) async {
+    final chatList = state.valueOrNull;
+    if (chatList == null) return;
 
-    final targetIndex =
-        chatList.indexWhere((chat) => chat.type.isQuestionMessage);
+    final targetIndex = chatList.indexWhere(
+      (chat) => chat is QuestionChatEntity && chat.qnaId == questionId,
+    );
+    if (targetIndex <= 0) return;
 
-    await update((previous) {
-      return [...chatList.sublist(targetIndex, chatList.length)];
-    });
+    final answer = chatList
+        .take(targetIndex)
+        .whereType<AnswerChatEntity>()
+        .firstWhereOrNull(
+          (chat) => chat.qnaId == questionId,
+        );
+    if (answer != null && ref.exists(mainInputControllerProvider)) {
+      final controller = ref.read(mainInputControllerProvider);
+      if (controller.text.isEmpty) {
+        final draft = answer.message.value;
+        controller.value = TextEditingValue(
+          text: draft,
+          selection: TextSelection.collapsed(offset: draft.length),
+        );
+      }
+    }
+
+    await update((_) => chatList.sublist(targetIndex));
   }
 }

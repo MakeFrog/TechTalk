@@ -36,22 +36,20 @@ class SetAiFollowUpQuestionUseCase extends BaseNoFutureUseCase<
             youtubeExtra: param.youtubeExtra,
           ),
           maxToken: 300,
-          model: Gpt4ChatModel(),
+          model: ChatModelFromValue(model: 'gpt-4.1-mini'),
           temperature: 0.5,
           stream: true,
           user: FirebaseAuth.instance.currentUser!.uid,
         ),
       )
-          .transform(
-        StreamTransformer.fromHandlers(
-          handleError: (error, stackTrace, sink) {
-            param.onError(error, stackTrace);
-          },
-        ),
-      ).listen(
+          .listen(
         cancelOnError: true,
+        onError: (Object error, StackTrace stackTrace) {
+          state = AiAnswerProgress.init;
+          unawaited(streamedAdviceResponse.close());
+          param.onError(error, stackTrace);
+        },
         (it) {
-          it as ChatResponseSSE;
           response += it.choices?.last.message?.content ?? '';
 
           if (response.isEmpty) return;
@@ -60,15 +58,17 @@ class SetAiFollowUpQuestionUseCase extends BaseNoFutureUseCase<
 
           streamedAdviceResponse.add(_formatQuestion(response));
         },
-        onDone: () {
-          /// 응답이 종료된 이후
-          /// 1) Stream 닫기
-          /// 2) 응답 진행 상태 초기화
-          state = AiAnswerProgress.init;
-          streamedAdviceResponse.close();
-          return param.onFollowUpQuestionCompleted(
-            followUpQuestion: _formatQuestion(response),
-          );
+        onDone: () async {
+          try {
+            final question = _formatQuestion(response);
+            if (question.isEmpty) throw StateError('Empty follow-up question');
+            await param.onFollowUpQuestionCompleted(followUpQuestion: question);
+          } catch (error, stackTrace) {
+            param.onError(error, stackTrace);
+          } finally {
+            state = AiAnswerProgress.init;
+            await streamedAdviceResponse.close();
+          }
         },
       );
       return Result.success(streamedAdviceResponse);
@@ -179,6 +179,7 @@ typedef GetFollowUpQuestionParam = ({
   ChatQnaEntity rootQna,
   String userName,
   YoutubeInterviewRoomEntity? youtubeExtra,
-  void Function({required String followUpQuestion}) onFollowUpQuestionCompleted,
+  FutureOr<void> Function(
+      {required String followUpQuestion}) onFollowUpQuestionCompleted,
   void Function(Object error, StackTrace startTrace) onError,
 });

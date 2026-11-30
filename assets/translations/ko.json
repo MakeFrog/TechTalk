@@ -375,8 +375,8 @@
       "description": "개발 관련 영상을 업로드해 주세요"
     },
     "noCaption": {
-      "title": "자막이 없어 분석이 어려워요",
-      "description": "자막이 포함된 영상을 업로드해 주세요"
+      "title": "영상 자막을 가져오지 못했어요",
+      "description": "잠시 후 다시 시도하거나 자막이 있는 다른 영상을 선택해 주세요"
     },
     "youtubeVideoFetchedFailed": {
       "title": "영상 정보를 가져오는데 실패했어요",
@@ -513,7 +513,8 @@
     "loadingVideo": "영상 재생을 기다리고 있어요",
     "buttonConfirm": "확인",
     "loadingTitle": "잠시만 기다려 주세요",
-    "loadingDescription": "면접 질문을 불러오고 있습니다"
+    "loadingDescription": "면접 질문을 불러오고 있습니다",
+    "openOnYoutube": "YouTube에서 보기"
   },
   "errors": {
     "error": "오류",

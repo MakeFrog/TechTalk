@@ -11,11 +11,11 @@ import 'package:techtalk/core/constants/assets.dart';
 import 'package:techtalk/core/services/app_size.dart';
 import 'package:techtalk/features/chat/repositories/enums/interview_type.enum.dart';
 import 'package:techtalk/presentation/widgets/base/index.dart';
-import 'package:techtalk/presentation/pages/interview/select_commotion_interview_type/selected_common_interview_type_event.dart';
+import 'package:techtalk/presentation/pages/home/home_event.dart';
 import 'package:techtalk/presentation/widgets/common/app_bar/back_button_app_bar.dart';
 
 class SelectedCommonInterviewTypePage extends BasePage
-    with SelectedCommonInterviewTypeEvent {
+    with HomeEvent {
   const SelectedCommonInterviewTypePage({super.key});
 
   @override
@@ -44,10 +44,7 @@ class SelectedCommonInterviewTypePage extends BasePage
                 title: tr(LocaleKeys.interview_interviewType_practical_title),
                 description: tr(
                     LocaleKeys.interview_interviewType_practical_description),
-                onTap: () => routeToTopicSelectPage(
-                  context,
-                  type: InterviewType.commonPracticalTopic,
-                ),
+                onTap: () => onPracticalCardTapped(ref),
                 isPractical: true,
               ),
               const Gap(16),

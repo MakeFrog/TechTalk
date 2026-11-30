@@ -10,11 +10,10 @@ import 'package:techtalk/presentation/pages/youtube/detail/providers/related_you
 import 'package:techtalk/presentation/pages/youtube/detail/providers/youtube_content_qna_provider.dart';
 import 'package:techtalk/presentation/pages/youtube/detail/providers/youtube_detail_route_arg_provider.dart';
 import 'package:techtalk/presentation/pages/youtube/detail/providers/youtube_main_info_provider.dart';
-import 'package:techtalk/presentation/pages/youtube/detail/providers/youtube_player_provider.dart';
+import 'package:techtalk/presentation/pages/youtube/detail/providers/youtube_pod_player_provider.dart';
 import 'package:techtalk/presentation/pages/youtube/detail/providers/youtube_summary_provider.dart';
 import 'package:techtalk/presentation/pages/youtube/detail/providers/youtube_video_data_provider.dart';
 import 'package:techtalk/presentation/providers/user/user_info_provider.dart';
-import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 mixin class YoutubeDetailState {
   ///
@@ -39,15 +38,23 @@ mixin class YoutubeDetailState {
   bool hasYoutubePlayerCued(WidgetRef ref) {
     final contentId = ref.read(youtubeDetailRouteArgProvider).contentId;
     return ref.watch(
-        youtubePlayerProvider(contentId).select((p) => p.hasYoutubePlayerCued));
+        youtubePodPlayerProvider(contentId).select((p) => p.hasYoutubePlayerCued));
   }
 
   ///
   /// 유튜브 플레이 재생 상태
   ///
-  YoutubePlaySate playerState(WidgetRef ref) {
+  YoutubePlayState playerState(WidgetRef ref) {
     final contentId = ref.read(youtubeDetailRouteArgProvider).contentId;
-    return ref.watch(youtubePlayerProvider(contentId).select((p) => p.state));
+    return ref.watch(youtubePodPlayerProvider(contentId).select((p) => p.state));
+  }
+
+  ///
+  /// PodPlayer 기반 YouTube 플레이어 Notifier
+  ///
+  YoutubePodPlayerNotifier youtubePodPlayer(WidgetRef ref) {
+    final videoId = ref.read(youtubeDetailRouteArgProvider).contentId;
+    return ref.watch(youtubePodPlayerProvider(videoId));
   }
 
   ///
@@ -106,15 +113,6 @@ mixin class YoutubeDetailState {
   }
 
   ///
-  /// 스크롤 컨트롤러
-  ///
-  YoutubePlayerController youtubeController(WidgetRef ref) {
-    final videoId = ref.read(youtubeDetailRouteArgProvider).contentId;
-    return ref.watch(
-        youtubePlayerProvider(videoId).select((p) => p.youtubeController));
-  }
-
-  ///
   /// 유튜브 관련 영상 리스트
   ///
   AsyncValue<List<VideoOverviewEntity>> relatedVideoAsync(WidgetRef ref) {
@@ -124,6 +122,6 @@ mixin class YoutubeDetailState {
 
   bool isOperationAccess(WidgetRef ref) {
     final userId = ref.read(userInfoProvider).valueOrNull?.uid;
-    return Flavor.env.operationIdList.contains(userId);
+    return Flavor.env.isOperator(userId);
   }
 }

@@ -24,16 +24,30 @@ Future<ClosedCaptionManifest> _fetchCaptionManifest(String contentId) async {
   final response = await AppYoutubeExplode.getInstance()
       .videos
       .closedCaptions
-      .getManifest(contentId);
+      .getManifest(contentId, formats: [ClosedCaptionFormat.srv3]);
+
+  log('[Caption] Manifest 트랙 수: ${response.tracks.length}');
 
   return response;
 }
 
-Future<ClosedCaptionTrack> _fetchCaptionTrack(
-    {required ClosedCaptionTrackInfo trackInfo}) async {
-  final response = await AppYoutubeExplode.getInstance()
-      .videos
-      .closedCaptions
-      .get(trackInfo);
-  return response;
+/// 여러 자막 트랙을 시도하며 성공하면 반환
+Future<ClosedCaptionTrack> _fetchCaptionTrackWithFallback({
+  required List<ClosedCaptionTrackInfo> tracks,
+}) async {
+  for (final track in tracks) {
+    try {
+      final response = await AppYoutubeExplode.getInstance()
+          .videos
+          .closedCaptions
+          .get(track);
+      if (response.captions.isNotEmpty) return response;
+    } catch (e) {
+      log('[Caption] 트랙 실패: ${track.language.name} - $e');
+      continue;
+    }
+  }
+
+  // 모든 트랙이 실패한 경우
+  throw const YtNoCaptionException();
 }

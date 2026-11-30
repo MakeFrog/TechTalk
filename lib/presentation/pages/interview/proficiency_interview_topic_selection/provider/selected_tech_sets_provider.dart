@@ -15,11 +15,8 @@ class SelectedTechSets extends _$SelectedTechSets {
     return [];
   }
 
-  void addList(List<TechSetEntity> techSets) {
-    final targetTechSets = techSets;
-    techSets.addAll(state);
-    final filteredTechSets = targetTechSets.toSet().toList();
-    state = filteredTechSets;
+  void replaceSelection(List<TechSetEntity> techSets) {
+    state = techSets.toSet().toList();
   }
 
   void remove(TechSetEntity techSet) {

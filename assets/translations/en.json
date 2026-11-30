@@ -375,8 +375,8 @@
       "description": "Upload a tech-related video"
     },
     "noCaption": {
-      "title": "No captions found",
-      "description": "Upload a video with subtitles"
+      "title": "Couldn't load the video captions",
+      "description": "Try again later or choose another video with captions"
     },
     "youtubeVideoFetchedFailed": {
       "title": "Couldn't get video info",
@@ -513,7 +513,8 @@
     "loadingVideo": "Loading video...",
     "buttonConfirm": "OK",
     "loadingTitle": "Please wait...",
-    "loadingDescription": "Getting questions..."
+    "loadingDescription": "Getting questions...",
+    "openOnYoutube": "Watch on YouTube"
   },
   "errors": {
     "error": "error",

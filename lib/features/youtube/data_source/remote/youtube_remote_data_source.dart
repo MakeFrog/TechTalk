@@ -76,6 +76,9 @@ abstract interface class YoutubeRemoteDataSource {
   });
 
   ///
+  /// 현재 콘텐츠와 기술이나 직군 태그가 겹치는 영상.
+  Future<List<YoutubeMainModel>> getRelatedYoutubeMainContents(String contentId);
+
   /// 콘텐츠 삭제
   ///
   Future<void> deleteContent({
