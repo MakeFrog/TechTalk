@@ -24,6 +24,7 @@ class BlogDetailPage extends BasePage with BlogDetailEvent {
   @override
   Widget buildPage(BuildContext context, WidgetRef ref) {
     return TechTalkWebView(
+      waitForBlogContent: true,
       url: 'https://techtalk-xi.vercel.app/blog/${arg.item.id}',
     );
   }
