@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'dart:io';
+import 'package:easy_localization/easy_localization.dart';
+import 'package:techtalk/app/localization/locale_keys.g.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
@@ -104,7 +107,7 @@ class TechTalkWebViewInitializer {
           action: ContentBlockerAction(
               type: ContentBlockerActionType.CSS_DISPLAY_NONE,
               selector:
-                  ".fixed, .sticky, [style*='position: fixed'], [style*='position: sticky']"),
+                  '.fixed, .sticky, [style*="position: fixed"], [style*="position: sticky"]'),
         ),
       ],
     );
@@ -132,6 +135,7 @@ class TechTalkWebView extends ConsumerStatefulWidget {
     this.onReceivedServerTrustAuthRequest,
     this.gestureRecognizers,
     this.loadingProgressThreshold = 20,
+    this.waitForBlogContent = false,
     this.enableBottomSafeArea = false,
   });
 
@@ -155,6 +159,7 @@ class TechTalkWebView extends ConsumerStatefulWidget {
 
   /// 로딩 상태를 해제할 진행률 임계값 (기본값: 20)
   final int loadingProgressThreshold;
+  final bool waitForBlogContent;
 
   /// bottom SafeArea 활성화 여부 (기본값: false)
   final bool enableBottomSafeArea;
@@ -183,9 +188,48 @@ class TechTalkWebView extends ConsumerStatefulWidget {
 
 class _TechTalkWebViewState extends ConsumerState<TechTalkWebView> {
   bool _isLoading = true;
-  InAppWebViewController? _webViewController;
   InAppWebViewSettings? _settings;
   DateTime? _loadStartTime;
+
+  int _attempt = 0;
+  int _navigation = 0;
+  bool _failed = false;
+  Timer? _deadline;
+
+  void _beginNavigation() {
+    _navigation++;
+    setState(() {
+      _isLoading = true;
+      _failed = false;
+    });
+    _deadline?.cancel();
+    _deadline = Timer(const Duration(seconds: 30), _showRetry);
+  }
+
+  void _showRetry() {
+    if (!mounted || _failed) return;
+    _deadline?.cancel();
+    _navigation++;
+    setState(() {
+      _failed = true;
+      _isLoading = false;
+    });
+  }
+
+  Future<void> _waitForContent(InAppWebViewController controller) async {
+    final navigation = _navigation;
+    while (mounted && navigation == _navigation && _isLoading) {
+      final ready = await controller.evaluateJavascript(
+          source: "Boolean(document.body && document.body.innerText.trim())");
+      if (!mounted || navigation != _navigation) return;
+      if (ready == true) {
+        _deadline?.cancel();
+        setState(() => _isLoading = false);
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  }
 
   @override
   void initState() {
@@ -255,10 +299,12 @@ class _TechTalkWebViewState extends ConsumerState<TechTalkWebView> {
       return widget.loadingWidget ?? _buildDefaultLoadingWidget();
     }
 
+    final attempt = _attempt;
+    bool active() => mounted && _attempt == attempt;
     final webView = Stack(
       children: [
         InAppWebView(
-          key: ValueKey(widget.url),
+          key: ValueKey((widget.url, attempt)),
           initialUrlRequest: URLRequest(
             url: WebUri(widget.url),
             headers: widget.headers ??
@@ -267,23 +313,35 @@ class _TechTalkWebViewState extends ConsumerState<TechTalkWebView> {
                 },
           ),
           onWebViewCreated: (controller) {
-            _webViewController = controller;
+            if (!active()) return;
+            if (widget.waitForBlogContent) _beginNavigation();
             _logDebug('🌐 웹뷰 생성 완료');
             widget.onWebViewCreated?.call(controller);
           },
           initialSettings: _settings!,
           onProgressChanged: (controller, progress) {
             _logDebug('📊 로딩 진행률: $progress%');
-            if (progress >= widget.loadingProgressThreshold) {
+            if (!active()) return;
+            if (!widget.waitForBlogContent &&
+                progress >= widget.loadingProgressThreshold) {
               setState(() => _isLoading = false);
             }
             widget.onProgressChanged?.call(controller, progress);
           },
           onLoadStart: (controller, url) {
+            if (!active()) return;
+            if (widget.waitForBlogContent) _beginNavigation();
             _logDebug('🚀 웹뷰 로딩 시작: $url');
             widget.onLoadStart?.call(controller, url);
           },
           onLoadStop: (controller, url) async {
+            if (!active()) return;
+            if (widget.waitForBlogContent) {
+              final navigation = _navigation;
+              unawaited(_waitForContent(controller).catchError((Object error) {
+                if (active() && navigation == _navigation) _showRetry();
+              }));
+            }
             if (_loadStartTime != null) {
               final loadEndTime = DateTime.now();
               final loadDuration = loadEndTime.difference(_loadStartTime!);
@@ -351,9 +409,29 @@ class _TechTalkWebViewState extends ConsumerState<TechTalkWebView> {
             } else {
               _logError('❌ 웹뷰 렌더링 실패 : ${error.description}');
             }
-            setState(() => _isLoading = false);
+            if (!active()) return;
+            if (widget.waitForBlogContent) {
+              if (request.isForMainFrame == true) _showRetry();
+            } else {
+              setState(() => _isLoading = false);
+            }
             widget.onReceivedError?.call(controller, request, error);
           },
+          onReceivedHttpError: (_, request, response) {
+            if (active() &&
+                widget.waitForBlogContent &&
+                request.isForMainFrame == true) _showRetry();
+          },
+          onWebContentProcessDidTerminate: widget.waitForBlogContent
+              ? (_) {
+                  if (active()) _showRetry();
+                }
+              : null,
+          onRenderProcessGone: widget.waitForBlogContent
+              ? (_, __) {
+                  if (active()) _showRetry();
+                }
+              : null,
           onReceivedServerTrustAuthRequest: (controller, challenge) async {
             final response = await widget.onReceivedServerTrustAuthRequest
                 ?.call(controller, challenge);
@@ -369,6 +447,19 @@ class _TechTalkWebViewState extends ConsumerState<TechTalkWebView> {
           },
         ),
         if (_isLoading) widget.loadingWidget ?? _buildDefaultLoadingWidget(),
+        if (_failed)
+          Positioned.fill(
+              child: ColoredBox(
+            color: Theme.of(context).scaffoldBackgroundColor,
+            child: Center(
+                child: FilledButton(
+              onPressed: () {
+                setState(() => _attempt++);
+                _beginNavigation();
+              },
+              child: Text(tr(LocaleKeys.home_error_retryButton)),
+            )),
+          )),
       ],
     );
 
@@ -385,7 +476,7 @@ class _TechTalkWebViewState extends ConsumerState<TechTalkWebView> {
 
   @override
   void dispose() {
-    _webViewController?.dispose();
+    _deadline?.cancel();
     super.dispose();
   }
 }
