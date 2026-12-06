@@ -64,7 +64,10 @@ abstract interface class UserRemoteDataSource {
   ///
   /// 유튜브 영상 기록 추가
   ///
-  Future<void> updateYoutubeWatchHistory(String contentId);
+  Stream<WatchedYoutubeModel?> watchLatestYoutubeHistory(String uid);
+
+  Future<void> updateYoutubeWatchHistory(
+      String uid, WatchedYoutubeModel history);
 
   ///
   /// 유튜브 영상 기록 호출

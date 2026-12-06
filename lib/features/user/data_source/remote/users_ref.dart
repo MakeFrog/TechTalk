@@ -59,9 +59,9 @@ abstract class FirestoreUsersRef {
           .doc(contentId);
 
   static CollectionReference<WatchedYoutubeModel>
-      watchedYoutubeHistoryCollection() => FirebaseFirestore.instance
+      watchedYoutubeHistoryCollection([String? uid]) => FirebaseFirestore.instance
           .collection(name)
-          .doc(_userUid)
+          .doc(uid ?? _userUid)
           .collection(watchedYoutubeHistoryName)
           .withConverter(
             fromFirestore: WatchedYoutubeModel.fromFirestore,
@@ -77,13 +77,6 @@ abstract class FirestoreUsersRef {
             fromFirestore: BookmarkedYoutubeModel.fromFirestore,
             toFirestore: (value, _) => value.toJson(),
           );
-
-  static DocumentReference watchedYoutubeHistoryDoc(String contentId) =>
-      FirebaseFirestore.instance
-          .collection(name)
-          .doc(_userUid)
-          .collection(watchedYoutubeHistoryName)
-          .doc(contentId);
 
   static CollectionReference chatSubCollection([String? id]) =>
       FirebaseFirestore.instance

@@ -23,6 +23,7 @@ class _EmbeddedYoutubePlayer extends HookWidget {
       return () => timer.value?.cancel();
     }, [player]);
 
+    final startSeconds = useMemoized(() => player.positionSeconds, [player]);
     final appId = packageInfo.data?.packageName;
     if (appId == null) return const ColoredBox(color: Colors.black);
     if (!RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(player.videoId)) {
@@ -45,18 +46,29 @@ let player;
 function send(event) {
   window.flutter_inappwebview.callHandler('playerEvent', '$eventNonce', event);
 }
+function sendPlayback(event) {
+  if (player.getVideoData().video_id === $videoId) {
+    send([event, Math.floor(player.getCurrentTime())]);
+  }
+}
 function onYouTubeIframeAPIReady() {
   player = new YT.Player('player', {
     width: '100%', height: '100%', videoId: $videoId,
-    playerVars: { playsinline: 1, origin: $originValue, rel: 0 },
+    playerVars: { start: $startSeconds, playsinline: 1, origin: $originValue, rel: 0 },
     events: {
       onReady: () => send('ready'),
-      onStateChange: e => send('state:' + e.data),
+      onStateChange: e => {
+        if ([0,1,2].includes(e.data)) sendPlayback('state:' + e.data);
+        else send('state:' + e.data);
+      },
       onAutoplayBlocked: () => send('autoplayBlocked'),
       onError: e => send('error:' + e.data)
     }
   });
 }
+setInterval(() => {
+  if (player && player.getPlayerState && player.getPlayerState() === 1) sendPlayback('position');
+}, 1000);
 </script><script src="https://www.youtube.com/iframe_api"></script>
 </body></html>''',
       ),
@@ -83,14 +95,26 @@ function onYouTubeIframeAPIReady() {
             if (!context.mounted || args.length != 2 || args[0] != eventNonce) {
               return;
             }
-            final event = args[1];
+            final payload = args[1];
+            final event = payload is List && payload.length == 2
+                ? payload.first
+                : payload;
+            final seconds =
+                payload is List && payload.length == 2 && payload.last is int
+                    ? payload.last as int
+                    : 0;
+            if (event == 'position') {
+              player.updatePosition(seconds);
+              return;
+            }
             if (event == 'ready') {
               timer.value?.cancel();
               player.embeddedReady();
               if (player.shouldAutoplay &&
                   ModalRoute.isCurrentOf(context) != false) {
                 waitForPlayer();
-                await controller.evaluateJavascript(source: 'player.playVideo()');
+                await controller.evaluateJavascript(
+                    source: 'player.playVideo()');
               }
             } else if (event == 'state:1') {
               timer.value?.cancel();
@@ -98,6 +122,7 @@ function onYouTubeIframeAPIReady() {
                 await player.pause();
               } else {
                 player.recordPlayback();
+                player.updatePosition(seconds);
               }
             } else if (event == 'state:3') {
               waitForPlayer();
@@ -105,6 +130,8 @@ function onYouTubeIframeAPIReady() {
                 event == 'state:2' ||
                 event == 'state:0') {
               timer.value?.cancel();
+              if (event == 'state:2') player.pauseHistory(seconds);
+              if (event == 'state:0') player.finishPlayback();
             } else if (event is String && event.startsWith('error:')) {
               logger.w('YouTube embedded playback $event');
               player.embeddedFailed();

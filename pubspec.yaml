@@ -122,6 +122,8 @@ dependencies:
   transparent_image: ^2.0.1
 
 dev_dependencies:
+  flutter_test:
+    sdk: flutter
   flutter_lints: ^2.0.1
   build_runner: ^2.4.11
   go_router_builder: ^2.4.1

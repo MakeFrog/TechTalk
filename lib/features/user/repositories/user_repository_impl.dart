@@ -215,9 +215,21 @@ final class UserRepositoryImpl implements UserRepository {
   }
 
   @override
-  Future<Result<void>> updateYoutubeWatchHistory(String contentId) async {
+  Stream<YoutubeWatchHistory?> watchLatestYoutubeHistory(String uid) =>
+      _userRemoteDataSource
+          .watchLatestYoutubeHistory(uid)
+          .map((model) => model?.toEntity());
+
+  @override
+  Future<Result<void>> updateYoutubeWatchHistory(
+    String uid,
+    YoutubeWatchHistory history,
+  ) async {
     try {
-      await _userRemoteDataSource.updateYoutubeWatchHistory(contentId);
+      await _userRemoteDataSource.updateYoutubeWatchHistory(
+        uid,
+        WatchedYoutubeModel.fromEntity(history),
+      );
       return Result.success(null);
     } catch (e) {
       return Result.failure(Exception('UserRepository > $e'));

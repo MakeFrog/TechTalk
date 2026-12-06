@@ -111,6 +111,8 @@ abstract class  LocaleKeys {
   static const home_proficiencyInterview = 'home.proficiencyInterview';
   static const home_cheerUp_aiInterviewerMessage = 'home.cheerUp.aiInterviewerMessage';
   static const home_cheerUp = 'home.cheerUp';
+  static const home_continueWatching = 'home.continueWatching';
+  static const home_recentlyWatched = 'home.recentlyWatched';
   static const home_youtubeFeature_title = 'home.youtubeFeature.title';
   static const home_youtubeFeature_subtitle = 'home.youtubeFeature.subtitle';
   static const home_youtubeFeature = 'home.youtubeFeature';

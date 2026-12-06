@@ -121,6 +121,8 @@
     "cheerUp": {
       "aiInterviewerMessage": "Your AI interviewer is here to help!"
     },
+    "continueWatching": "Continue watching",
+    "recentlyWatched": "Recently watched",
     "youtubeFeature": {
       "title": "Now featuring YouTube content!",
       "subtitle": "Start learning!"

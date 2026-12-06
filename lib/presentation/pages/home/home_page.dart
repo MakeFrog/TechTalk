@@ -1,4 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:techtalk/app/router/router.dart';
+import 'package:techtalk/app/util/app_formatter.dart';
+import 'package:techtalk/features/user/user.dart';
+import 'package:techtalk/presentation/pages/youtube/detail/providers/youtube_detail_route_arg_provider.dart';
+import 'package:techtalk/presentation/pages/youtube/detail/providers/youtube_main_info_provider.dart';
+import 'package:techtalk/presentation/widgets/common/item/youtube_content_small_item_view.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:gap/gap.dart';
@@ -23,6 +29,7 @@ import 'package:techtalk/presentation/widgets/common/common.dart';
 part 'widgets/youtube_content_feature_card.p.dart';
 part 'widgets/youtube_interview_card.p.dart';
 part 'widgets/new_feature_card.p.dart';
+part 'widgets/recent_youtube_card.p.dart';
 
 class HomePage extends BasePage with HomeState, HomeEvent {
   const HomePage({super.key});
@@ -42,21 +49,18 @@ class HomePage extends BasePage with HomeState, HomeEvent {
     return ControllerHolder<ScrollController>(
       controller: scrollController,
       child: userAsync(ref).when(
-        data: (_) {
+        data: (user) {
           return ListView(
             controller: scrollController,
             physics: const ScrollPhysics(),
             padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
             children: [
-              Builder(
-                builder: (context) {
-                  if (AppVersion().isOnReview) {
-                    return const CheerUpMessageCard();
-                  } else {
-                    return const _NewFeatureCard();
-                  }
-                },
-              ),
+              if (AppVersion().isOnReview)
+                const CheerUpMessageCard()
+              else ...[
+                const _NewFeatureCard(),
+                if (user != null) RecentYoutubeCard(uid: user.uid),
+              ],
               const Gap(16),
               const CommonInterviewCard(),
               const Gap(16),
