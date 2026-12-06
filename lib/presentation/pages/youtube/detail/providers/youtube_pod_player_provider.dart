@@ -5,6 +5,8 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:pod_player/pod_player.dart';
+import 'package:techtalk/presentation/pages/youtube/detail/providers/youtube_detail_route_arg_provider.dart';
+import 'package:techtalk/presentation/providers/user/user_auth_provider.dart';
 import 'package:techtalk/core/constants/slack_notification_type.enum.dart';
 import 'package:techtalk/core/services/slack_notification_service.dart' as noti;
 import 'package:techtalk/features/user/user.dart';
@@ -12,12 +14,24 @@ import 'package:techtalk/presentation/pages/youtube/detail/constant/youtube_play
 
 /// PodPlayer 기반 YouTube 플레이어 Notifier
 /// youtube_player_iframe의 iOS 호환성 문제를 우회하기 위해 사용
-class YoutubePodPlayerNotifier extends ChangeNotifier {
+class YoutubePodPlayerNotifier extends ChangeNotifier
+    with WidgetsBindingObserver {
   final String videoId;
 
-  YoutubePodPlayerNotifier(this.videoId, {PodPlayerController? controller}) {
+  YoutubePodPlayerNotifier(this.videoId,
+      {PodPlayerController? controller,
+      this.writeHistory,
+      int startSeconds = 0})
+      : positionSeconds = startSeconds {
+    if (writeHistory != null) WidgetsBinding.instance.addObserver(this);
     _onInit(controller);
   }
+
+  final Future<void> Function(YoutubeWatchHistory)? writeHistory;
+  int positionSeconds;
+  DateTime? _playedAt;
+  final _sinceSave = Stopwatch()..start();
+  YoutubeWatchHistory? _lastSave;
 
   /// PodPlayer 컨트롤러
   PodPlayerController? podController;
@@ -65,10 +79,18 @@ class YoutubePodPlayerNotifier extends ChangeNotifier {
       // iOS에서 autoPlay가 작동하지 않을 수 있으므로 명시적으로 play() 호출
       controller.addListener(() {
         if (_disposed || showEmbeddedPlayer || state.isExceptionState) return;
-        if (controller.videoPlayerValue?.hasError == true) {
+        final value = controller.videoPlayerValue;
+        if (value?.hasError == true) {
           useEmbeddedPlayer();
         } else if (controller.isVideoPlaying && !controller.isVideoBuffering) {
           recordPlayback();
+          if (value != null) updatePosition(value.position.inSeconds);
+        } else if (value != null && _playedAt != null) {
+          if (value.isCompleted) {
+            finishPlayback();
+          } else if (!value.isBuffering && !value.isPlaying) {
+            pauseHistory(value.position.inSeconds);
+          }
         }
       });
 
@@ -76,6 +98,9 @@ class YoutubePodPlayerNotifier extends ChangeNotifier {
       state = YoutubePlayState.cued;
       hasYoutubePlayerCued = true;
 
+      if (positionSeconds > 0)
+        await controller.videoSeekTo(Duration(seconds: positionSeconds));
+      if (_disposed) return;
       if (shouldAutoplay) controller.play();
       notifyListeners();
 
@@ -138,10 +163,16 @@ class YoutubePodPlayerNotifier extends ChangeNotifier {
   }
 
   void recordPlayback() {
-    if (_disposed || _recordedPlayback) return;
+    if (_disposed) return;
+    if (state != YoutubePlayState.playing) {
+      _playedAt = DateTime.timestamp();
+      state = YoutubePlayState.playing;
+      _save();
+    }
+    if (_recordedPlayback) return;
     _recordedPlayback = true;
     state = YoutubePlayState.playing;
-    unawaited(_updateWatchedHistory(videoId));
+
     unawaited(
       noti.SlackNotificationService.sendNotification(
         type: SlackNotificationType.event,
@@ -150,30 +181,85 @@ class YoutubePodPlayerNotifier extends ChangeNotifier {
     );
   }
 
-  /// 시청 기록 업데이트
-  Future<void> _updateWatchedHistory(String contentId) async {
-    final response = await userRepository.updateYoutubeWatchHistory(contentId);
-    response.fold(
-      onSuccess: (_) {
-        log('시청 기록 업데이트 성공');
-      },
-      onFailure: (e) {
-        log('시청 기록 업데이트 실패 : $e');
-      },
-    );
+  void updatePosition(int seconds) {
+    if (_disposed || state != YoutubePlayState.playing || seconds < 0) return;
+    positionSeconds = seconds;
+    if (_sinceSave.elapsed >= const Duration(seconds: 15)) _save();
+  }
+
+  void pauseHistory(int seconds) {
+    if (state != YoutubePlayState.playing) return;
+    updatePosition(seconds);
+    state = YoutubePlayState.paused;
+    _save();
+  }
+
+  void finishPlayback() {
+    if (_playedAt == null) return;
+    state = YoutubePlayState.ended;
+    _save();
+  }
+
+  void _save() {
+    final write = writeHistory;
+    final playedAt = _playedAt;
+    if (write == null || playedAt == null) return;
+    final completed = state == YoutubePlayState.ended;
+    final previous = _lastSave;
+    if (previous?.watchedAt == playedAt &&
+        previous?.positionSeconds == positionSeconds &&
+        previous?.completed == completed) return;
+    final entry = YoutubeWatchHistory(
+        id: videoId,
+        watchedAt: playedAt,
+        positionSeconds: positionSeconds,
+        completed: completed);
+    _lastSave = entry;
+    _sinceSave.reset();
+    unawaited(write(entry).catchError((Object error) {
+      if (identical(entry, _lastSave)) _lastSave = null;
+      log('시청 기록 업데이트 실패: $error');
+    }));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _save();
   }
 
   @override
   void dispose() {
+    if (writeHistory != null) WidgetsBinding.instance.removeObserver(this);
+    _save();
     _disposed = true;
     podController?.dispose();
     super.dispose();
   }
 }
 
+final _writerProvider = Provider.autoDispose.family<
+    Future<void> Function(YoutubeWatchHistory),
+    ({String uid, String videoId})>((ref, key) {
+  DateTime? latest;
+  return (entry) async {
+    if (latest?.isAfter(entry.watchedAt) ?? false) return;
+    latest = entry.watchedAt;
+    (await userRepository.updateYoutubeWatchHistory(key.uid, entry))
+        .getOrThrow();
+  };
+});
+
 final youtubePodPlayerProvider =
     AutoDisposeChangeNotifierProviderFamily<YoutubePodPlayerNotifier, String>(
-        (ref, videoId) {
-  final vm = YoutubePodPlayerNotifier(videoId);
-  return vm;
-});
+  (ref, videoId) {
+    final uid = ref.read(userAuthProvider)?.uid;
+    return YoutubePodPlayerNotifier(
+      videoId,
+      startSeconds: ref.watch(youtubeDetailRouteArgProvider).startSeconds,
+      writeHistory: uid == null
+          ? null
+          : ref.watch(_writerProvider((uid: uid, videoId: videoId))),
+    );
+  },
+  dependencies: [youtubeDetailRouteArgProvider, _writerProvider],
+);

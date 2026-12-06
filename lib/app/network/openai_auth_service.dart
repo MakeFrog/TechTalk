@@ -65,12 +65,26 @@ class OpenAIAuthService {
   }
 
   /// 호출 직전에 토큰 신선도를 보장하고 싶을 때 사용. (긴 SSE 스트림 직전 등)
-  static Future<void> ensureFreshTokens() async {
-    await _refreshAppCheckToken();
+  static Future<void> ensureFreshTokens({bool forceRefresh = false}) async {
     final user = FirebaseAuth.instance.currentUser;
-    if (user != null) {
-      await _onIdTokenChanged(user);
+    if (user == null) throw StateError('AI request requires a signed-in user');
+    final tokens = await Future.wait([
+      user.getIdToken(forceRefresh),
+      FirebaseAppCheck.instance.getToken(forceRefresh),
+    ]);
+    final idToken = tokens.first;
+    final appCheckToken = tokens.last;
+    if (idToken == null || idToken.isEmpty ||
+        appCheckToken == null || appCheckToken.isEmpty ||
+        FirebaseAuth.instance.currentUser?.uid != user.uid) {
+      throw StateError('AI request authentication unavailable');
     }
+
+    _appCheckToken = appCheckToken;
+    chatgpt.extraHeadersProvider = _buildExtraHeaders;
+    chatgpt.OpenAI.instance.setToken(idToken);
+    forWhisper.OpenAI.apiKey = idToken;
+    _applyAppCheckTokenToDartOpenAI();
   }
 
   static Future<void> _refreshAppCheckToken() async {

@@ -10,6 +10,7 @@ import 'package:techtalk/features/user/data_source/remote/models/bookmarked_yout
 import 'package:techtalk/features/user/data_source/remote/models/uploaded_youtube_content_model.dart';
 import 'package:techtalk/features/user/data_source/remote/models/watched_youtube_content_model.dart';
 import 'package:techtalk/features/user/repositories/entities/user_entity.dart';
+import 'package:techtalk/features/user/repositories/entities/youtube_watch_history.dart';
 import 'package:techtalk/features/youtube/data_source/remote/models/youtube_main_entity.dart';
 
 abstract interface class UserRepository {
@@ -99,7 +100,10 @@ abstract interface class UserRepository {
   ///
   /// 유튜브 영상 시청 기록 추가
   ///
-  Future<Result<void>> updateYoutubeWatchHistory(String contentId);
+  Stream<YoutubeWatchHistory?> watchLatestYoutubeHistory(String uid);
+
+  Future<Result<void>> updateYoutubeWatchHistory(
+      String uid, YoutubeWatchHistory history);
 
   ///
   ///

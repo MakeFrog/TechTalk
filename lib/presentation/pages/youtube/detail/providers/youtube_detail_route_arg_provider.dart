@@ -11,6 +11,7 @@ YoutubeDetailArg youtubeDetailRouteArg(YoutubeDetailRouteArgRef ref) {
 
 final class YoutubeDetailArg {
   final String contentId;
+  final int startSeconds;
 
   /// Overview 섹션에서 보여지는 데이터
   final YoutubeMainEntity? main;
@@ -29,6 +30,7 @@ final class YoutubeDetailArg {
   final String? thumbnailUrl;
 
   const YoutubeDetailArg._({
+    this.startSeconds = 0,
     required this.main,
     required this.summary,
     required this.qnas,
@@ -39,9 +41,10 @@ final class YoutubeDetailArg {
   /// [summary] / [qnas]
   /// 메인 리스트에서 진입하는 경우 null
   factory YoutubeDetailArg.entryFromMainList(
-      {required YoutubeMainEntity overView}) {
+      {required YoutubeMainEntity overView, int startSeconds = 0}) {
     return YoutubeDetailArg._(
       main: overView,
+      startSeconds: startSeconds,
       summary: null,
       qnas: null,
       contentId: overView.id,

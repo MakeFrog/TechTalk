@@ -151,16 +151,21 @@ final class UserRemoteDataSourceImpl implements UserRemoteDataSource {
   }
 
   @override
-  Future<void> updateYoutubeWatchHistory(String contentId) async {
-    try {
-      await FirestoreUsersRef.watchedYoutubeHistoryDoc(contentId).set({
-        'id': contentId,
-        'watched_at': DateTime.timestamp(),
-      });
-    } catch (e) {
-      rethrow;
-    }
-  }
+  Stream<WatchedYoutubeModel?> watchLatestYoutubeHistory(String uid) =>
+      FirestoreUsersRef.watchedYoutubeHistoryCollection(uid)
+          .orderBy('watched_at', descending: true)
+          .limit(1)
+          .snapshots()
+          .map((snapshot) =>
+              snapshot.docs.isEmpty ? null : snapshot.docs.first.data());
+
+  @override
+  Future<void> updateYoutubeWatchHistory(
+    String uid,
+    WatchedYoutubeModel history,
+  ) => FirestoreUsersRef.watchedYoutubeHistoryCollection(uid)
+      .doc(history.id)
+      .set(history, SetOptions(merge: true));
 
   @override
   Future<FirebasePaginatedResult<WatchedYoutubeModel, WatchedYoutubeModel>>

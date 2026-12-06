@@ -7,6 +7,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:techtalk/app/localization/app_locale.dart';
+import 'package:techtalk/app/network/openai_auth_service.dart';
 import 'package:techtalk/core/index.dart';
 import 'package:techtalk/features/chat/chat.dart';
 import 'package:techtalk/features/chat/repositories/entities/feedback_response_entity.dart';
@@ -95,7 +96,18 @@ class SetAiFeedbackUseCase extends BaseNoFutureUseCase<GetQuestionFeedbackParam,
   }
 
   static Stream<String> _requestFeedbackFromApi(
-      GetQuestionFeedbackParam param) {
+      GetQuestionFeedbackParam param) async* {
+    await OpenAIAuthService.ensureFreshTokens();
+    try {
+      yield* _streamFeedback(param);
+    } on OpenAIAuthError {
+      // The proxy rejects unauthenticated requests before opening the stream.
+      await OpenAIAuthService.ensureFreshTokens(forceRefresh: true);
+      yield* _streamFeedback(param);
+    }
+  }
+
+  static Stream<String> _streamFeedback(GetQuestionFeedbackParam param) {
     return OpenAI.instance
         .onChatCompletionSSE(
           request: ChatCompleteText(

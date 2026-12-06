@@ -22,6 +22,7 @@ export 'data_source/remote/user_remote_data_source.dart';
 export 'data_source/remote/user_remote_data_source_impl.dart';
 export 'data_source/remote/users_ref.dart';
 export 'repositories/entities/user_entity.dart';
+export 'repositories/entities/youtube_watch_history.dart';
 export 'repositories/user_repository.dart';
 export 'repositories/user_repository_impl.dart';
 export 'usecases/check_nickname_duplication.dart';

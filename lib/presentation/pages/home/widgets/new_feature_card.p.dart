@@ -35,12 +35,13 @@ class _NewFeatureCard extends ConsumerWidget with HomeEvent {
                     const Gap(4),
                     Row(
                       children: [
-                        Text(
+                        Flexible(
+                            child: Text(
                           tr(LocaleKeys.home_youtubeFeature_subtitle),
                           style: AppTextStyle.body3.copyWith(
                             color: AppColor.of.gray6,
                           ),
-                        ),
+                        )),
                         const Gap(2),
                         SvgPicture.asset(
                           Assets.iconsArrowRight,
